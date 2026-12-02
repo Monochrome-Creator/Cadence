@@ -24,8 +24,11 @@ const VAPID_SUBJECT = process.env.VAPID_SUBJECT;
  */
 export async function GET(request: Request) {
   const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret?.trim()) {
+    return NextResponse.json({ error: "Weekly reminders are not configured" }, { status: 503 });
+  }
   const authHeader = request.headers.get("authorization");
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+  if (authHeader !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
