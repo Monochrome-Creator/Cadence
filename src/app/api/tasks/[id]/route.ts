@@ -14,9 +14,11 @@ import {
   readJsonObject,
   requireExpectedUpdatedAt,
   toApiTask,
+  toTaskEditorTask,
   validation,
   type TaskRow,
 } from "@/lib/tasks-api";
+import { TASK_EDITOR_FIELDS } from "@/lib/task-editor-grants";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +27,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/tasks/[id]">
   return handle(request, "GET /api/tasks/:id", async (api) => {
     const task = await fetchTask(api, (await ctx.params).id);
     if (!task) throw notFound();
-    return NextResponse.json({ task: toApiTask(task) });
+    return NextResponse.json({ task: api.access === "task-edit" ? toTaskEditorTask(task) : toApiTask(task) });
   });
 }
 
@@ -49,9 +51,10 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/tasks/[id]
   return handle(request, "PATCH /api/tasks/:id", async (api) => {
     const body = await readJsonObject(request);
     const expected = requireExpectedUpdatedAt(body);
-    const changes = pickFields(body, PATCH_FIELDS, ["expected_updated_at"]);
+    const allowed = api.access === "task-edit" ? TASK_EDITOR_FIELDS : PATCH_FIELDS;
+    const changes = pickFields(body, allowed, ["expected_updated_at"]);
     if (Object.keys(changes).length === 0) {
-      throw validation("No updatable fields given", { allowed: PATCH_FIELDS });
+      throw validation("No updatable fields given", { allowed });
     }
 
     const current = await fetchTask(api, (await ctx.params).id);
@@ -68,7 +71,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/tasks/[id]
     const updated = await casUpdate(api, current, expected, changes, attempted);
     // Spec §5: reopening a Done task is allowed but logged.
     if (current.status === "Done" && updated.status !== "Done") api.logExtra.reopen = true;
-    return NextResponse.json({ task: toApiTask(updated) });
+    return NextResponse.json({ task: api.access === "task-edit" ? toTaskEditorTask(updated) : toApiTask(updated) });
   });
 }
 

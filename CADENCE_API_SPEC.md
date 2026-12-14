@@ -110,6 +110,14 @@ Codes: `unauthorized` (401), `not_found` (404), `validation_error` (400), `confl
 
 ## 5. Task lifecycle semantics
 
+### Personal task editor
+
+Personal agents use separate expiring credentials whose SHA-256 digests are stored in `CADENCE_TASK_EDITOR_GRANTS`. This is a JSON array of `{ digest, expiresAt }` entries, with expiration in Unix milliseconds. Use a separate `cdta_` credential plus 32 random bytes encoded as base64url for each client.
+
+These credentials support task list and detail reads and the existing single-task PATCH route. They can write `title`, `status`, `priority`, and `deadline`. Responses include those fields, the task ID, the version, and whether the task recurs. Other routes and fields require the original API access. Send `X-Cadence-Task-Editor-Check: 1` on `GET /api/tasks` to check the editor credential without reading the board.
+
+For an edit, send the exact `expected_updated_at` from the latest read. A 409 means the edit did not save. Review the current task before retrying. The recurring completion rule below still applies.
+
 - **Completion:** idempotent — completing an already-Done task returns 200 with `changed: false` and writes nothing (no conflict check, since nothing is written).
 - **Status transitions:** any → Done allowed; Done → not-Done allowed via PATCH (reopen), logged. `completed_at` is set by the DB trigger when a task becomes Done (via the API or the app) and cleared when it is reopened.
 - **Recurring tasks:** `recurrence` is a read-only passthrough. Completing a recurring task (via `/complete` or `PATCH status=Done`) is **refused with 400**: the app's period engine reopens any recurring task without its own `last_completed_period` stamp, so an API completion would be silently undone. Phase 2.

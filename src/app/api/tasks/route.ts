@@ -13,9 +13,12 @@ import {
   pickFields,
   readJsonObject,
   toApiTask,
+  toTaskEditorTask,
+  taskEditorConnection,
   validation,
   type TaskRow,
 } from "@/lib/tasks-api";
+import { TASK_EDITOR_CHECK_HEADER } from "@/lib/task-editor-grants";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +35,8 @@ const LIST_PARAMS = [
 
 /** GET /api/tasks — list with optional filters (spec §3). */
 export async function GET(request: Request) {
-  return handle(request, "GET /api/tasks", async ({ db, userId }) => {
+  if (request.headers.get(TASK_EDITOR_CHECK_HEADER) === "1") return taskEditorConnection(request);
+  return handle(request, "GET /api/tasks", async ({ db, userId, access }) => {
     const params = new URL(request.url).searchParams;
     const unknown = [...params.keys()].filter((k) => !LIST_PARAMS.includes(k));
     if (unknown.length > 0) {
@@ -72,7 +76,7 @@ export async function GET(request: Request) {
       .order("id", { ascending: true })
       .limit(limit);
     if (error) throw new ApiError(500, "internal", "Database read failed");
-    const tasks = (data as TaskRow[]).map(toApiTask);
+    const tasks = (data as TaskRow[]).map(task => access === "task-edit" ? toTaskEditorTask(task) : toApiTask(task));
     return NextResponse.json({ tasks, count: tasks.length });
   });
 }
