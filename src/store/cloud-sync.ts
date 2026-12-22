@@ -100,12 +100,13 @@ export function setCurrentUser(
 export async function refreshSession(): Promise<boolean> {
   const supabase = getSupabaseClient();
   if (!supabase) return false;
+  const owner = _cachedUserId;
   try {
     const { data, error } = await withTimeout(
       supabase.auth.getSession(),
       "refresh session"
     );
-    if (error || !data.session) return false;
+    if (error || !data.session || owner !== _cachedUserId || (owner && data.session.user.id !== owner)) return false;
     setCurrentUser(data.session.user.id, data.session.user.email);
     return true;
   } catch {
@@ -262,15 +263,16 @@ async function withAuthRetry<T extends { error: unknown }>(
   run: () => PromiseLike<T>,
   label: string
 ): Promise<T> {
+  const owner = _cachedUserId;
   const first = await withTimeout(run(), label);
-  if (!isAuthError(first.error)) return first;
+  if (!isAuthError(first.error) || owner !== _cachedUserId) return first;
 
   // Expired token — force a refresh, then retry the write once.
   const { data, error } = await withTimeout(
     supabase.auth.refreshSession(),
     "refresh session"
   );
-  if (error || !data.session) return first; // refresh failed — report original
+  if (error || !data.session || owner !== _cachedUserId || (owner && data.session.user.id !== owner)) return first; // refresh failed — report original
   setCurrentUser(data.session.user.id, data.session.user.email);
   return withTimeout(run(), `${label} (retry)`);
 }

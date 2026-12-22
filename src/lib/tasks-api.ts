@@ -17,6 +17,7 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { MAX_TODAY_TASKS, NOT_ACTIVE_TODAY } from "@/lib/task-lifecycle";
+import { isTaskEditorRoute, matchTaskEditorGrant } from "@/lib/task-editor-grants";
 
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -96,10 +97,19 @@ export function toApiTask(row: TaskRow) {
   };
 }
 
+// The personal agents only receive fields they can use to identify and edit a task.
+export function toTaskEditorTask(row: TaskRow) {
+  return {
+    id: row.id, title: row.title, status: row.status, priority: row.priority,
+    deadline: row.deadline || null, updated_at: row.updated_at, recurring: row.recurrence !== "none",
+  };
+}
+
 /* --------------------------------- errors -------------------------------- */
 
 export type ErrorCode =
   | "unauthorized"
+  | "forbidden"
   | "not_found"
   | "validation_error"
   | "conflict"
@@ -135,20 +145,32 @@ function errorResponse(err: ApiError): NextResponse {
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest();
 
-/** Returns the caller's key id, or throws 401. */
-function authenticate(request: Request): string {
+/** Returns the caller's key id and access, or throws 401. */
+function authenticate(request: Request): {keyId: string; access: ApiContext["access"]} {
+  const presented = request.headers.get("x-api-key");
+  const editor = matchTaskEditorGrant(presented, process.env.CADENCE_TASK_EDITOR_GRANTS);
+  if (editor) return {keyId: editor, access: "task-edit"};
   const configured = (process.env.CADENCE_API_KEYS ?? "")
     .split(",")
     .map((k) => k.trim())
     .filter(Boolean);
-  const presented = request.headers.get("x-api-key");
   if (configured.length === 0 || !presented) {
     throw new ApiError(401, "unauthorized", "Missing or invalid API key");
   }
   const digest = sha256(presented);
   const match = configured.some((key) => timingSafeEqual(sha256(key), digest));
   if (!match) throw new ApiError(401, "unauthorized", "Missing or invalid API key");
-  return digest.toString("hex").slice(0, 8);
+  return {keyId: digest.toString("hex").slice(0, 8), access: "full"};
+}
+
+/** Connection probe that authenticates the task editor without reading the board. */
+export function taskEditorConnection(request: Request): NextResponse {
+  const key = matchTaskEditorGrant(request.headers.get("x-api-key"), process.env.CADENCE_TASK_EDITOR_GRANTS);
+  const headers = {"Cache-Control": "private, no-store"};
+  return !key
+    ? NextResponse.json({ error: { code: "unauthorized", message: "A valid Cadence task editor key is required" } },
+      {status: 401, headers})
+    : NextResponse.json({ connected: true, access: "task-edit" }, {headers});
 }
 
 /* ----------------------------- data + context ---------------------------- */
@@ -156,6 +178,7 @@ function authenticate(request: Request): string {
 export type ApiContext = {
   db: SupabaseClient;
   userId: string;
+  access: "full" | "task-edit";
   /** Extra non-content fields for the request log line (e.g. reopen). */
   logExtra: Record<string, unknown>;
 };
@@ -195,18 +218,24 @@ export async function handle(
 ): Promise<NextResponse> {
   const started = Date.now();
   let keyId = "-";
+  let access: ApiContext["access"] = "full";
   const logExtra: Record<string, unknown> = {};
   let response: NextResponse;
   try {
-    keyId = authenticate(request);
+    ({keyId, access} = authenticate(request));
+    if (access === "task-edit" && !isTaskEditorRoute(request.method, endpoint)) {
+      throw new ApiError(403, "forbidden", "This Cadence key is limited to reading and editing existing tasks");
+    }
     const userId = process.env.CADENCE_API_USER_ID;
     if (!userId) throw new ApiError(500, "internal", "API user not configured");
     const db = serviceClient();
     await enforceRateLimit(db, keyId);
-    response = await run({ db, userId, logExtra });
+    response = await run({ db, userId, access, logExtra });
   } catch (err) {
     if (err instanceof ApiError) {
-      response = errorResponse(err);
+      response = errorResponse(access === "task-edit" && err.code === "conflict"
+        ? new ApiError(409, "conflict", err.message)
+        : err);
     } else {
       console.error("[tasks-api] unhandled", err instanceof Error ? err.message : "unknown");
       response = errorResponse(new ApiError(500, "internal", "Internal error"));
@@ -224,6 +253,7 @@ export async function handle(
       ...logExtra,
     })
   );
+  if (access === "task-edit") response.headers.set("Cache-Control", "private, no-store");
   return response;
 }
 
@@ -411,7 +441,7 @@ export async function casUpdate(
  * Mirrors the app's sendTaskToToday cap: at most MAX_TODAY_TASKS active
  * (not Done, not Inbox) tasks may be flagged is_today at once.
  */
-export async function assertTodayCapacity(ctx: ApiContext, taskId: string) {
+export async function hasTodayCapacity(ctx: ApiContext, taskId: string) {
   const { count, error } = await ctx.db
     .from("tasks")
     .select("id", { count: "exact", head: true })
@@ -420,11 +450,8 @@ export async function assertTodayCapacity(ctx: ApiContext, taskId: string) {
     .not("status", "in", `(${NOT_ACTIVE_TODAY.join(",")})`)
     .neq("id", taskId);
   if (error) throw new ApiError(500, "internal", "Database read failed");
-  if ((count ?? 0) >= MAX_TODAY_TASKS) {
-    throw validation(`Today already has ${MAX_TODAY_TASKS} active tasks (the app's cap)`, {
-      max_today_tasks: MAX_TODAY_TASKS,
-    });
-  }
+  if (count === null) throw new ApiError(500, "internal", "Missing task count");
+  return count < MAX_TODAY_TASKS;
 }
 
 /**

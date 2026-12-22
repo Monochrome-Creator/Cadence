@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { FolderInput, Inbox as InboxIcon, Plus, Trash2 } from "lucide-react";
 
 import { useProdStore, type Task } from "@/store/use-prod-store";
@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { InboxEntry } from "@/components/task-entry";
 import { cn } from "@/lib/utils";
 
 /**
@@ -31,22 +32,6 @@ export default function InboxPage() {
     () => tasks.filter((task) => task.status === "Inbox"),
     [tasks]
   );
-  const addTask = useProdStore((state) => state.addTask);
-
-  const [draft, setDraft] = useState("");
-
-  const add = () => {
-    const trimmed = draft.trim();
-    if (!trimmed) return;
-    addTask({
-      title: trimmed,
-      status: "Inbox",
-      priority: "Medium",
-      deadline: "",
-      pomodorosLogged: 0,
-    });
-    setDraft("");
-  };
 
   return (
     <div className="px-5 py-7 md:px-8 md:py-10">
@@ -68,32 +53,12 @@ export default function InboxPage() {
           </div>
         </header>
 
-        {/* Brain-dump input */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            add();
-          }}
-          className="flex items-center gap-2 rounded-2xl border border-[var(--c-line)] bg-[var(--c-panel)] px-4 py-2.5 shadow-[0_1px_3px_rgba(74,64,54,0.05)] focus-within:border-[#a35d4d]/40 focus-within:ring-2 focus-within:ring-[#a35d4d]/15"
-        >
+        <div className="flex items-center gap-2 rounded-2xl border border-[var(--c-line)] bg-[var(--c-panel)] px-3 py-2 shadow-sm">
           <Plus className="size-5 shrink-0 text-[var(--c-dim)]" />
-          <input
-            autoFocus
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="What's on your mind?"
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-[var(--c-ink-2)] placeholder:text-[var(--c-dim)] focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!draft.trim()}
-            className="shrink-0 rounded-xl bg-[#a35d4d] px-4 py-2 text-[13.5px] font-medium text-white transition-colors hover:bg-[#8f4f41] disabled:opacity-40"
-          >
-            Add
-          </button>
-        </form>
+          <InboxEntry />
+        </div>
 
-        <p className="-mt-2 text-[12.5px] text-[var(--c-dim)]">
+        <p className="-mt-2 hidden md:block text-[12.5px] text-[var(--c-dim)]">
           Tip: press{" "}
           <kbd className="rounded-md border border-[var(--c-line)] bg-[var(--c-beige)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--c-ink-3)]">
             ⌘K
@@ -124,17 +89,22 @@ export default function InboxPage() {
  * category sets both `category` and `status: "Not Started"` in one update so the
  * task leaves the Inbox and lands in the chosen board column.
  */
-function InboxRow({ task }: { task: Task }) {
+const InboxRow = memo(function InboxRow({ task }: { task: Task }) {
   const updateTask = useProdStore((state) => state.updateTask);
   const deleteTask = useProdStore((state) => state.deleteTask);
   const categories = useProdStore((state) => state.categories);
 
-  const [title, setTitle] = useState(task.title);
+  const [draft, setDraft] = useState<string | null>(null);
+  const title = draft ?? task.title;
+  const cancelled = useRef(false);
 
   const commit = () => {
     const trimmed = title.trim();
-    if (trimmed && trimmed !== task.title) updateTask(task.id, { title: trimmed });
-    else setTitle(task.title);
+    if (!cancelled.current && trimmed && trimmed !== task.title) {
+      updateTask(task.id, { title: trimmed });
+    }
+    cancelled.current = false;
+    setDraft(null);
   };
 
   const triage = (category: string | null) => {
@@ -154,16 +124,18 @@ function InboxRow({ task }: { task: Task }) {
     <div className="flex items-center gap-2 rounded-2xl border border-[var(--c-line)] bg-[var(--c-panel)] px-4 py-3 shadow-[0_1px_3px_rgba(74,64,54,0.04)] transition-shadow hover:shadow-[0_4px_14px_rgba(74,64,54,0.06)]">
       <input
         value={title}
-        onChange={(e) => setTitle(e.target.value)}
+        aria-label="Inbox task title"
+        onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "Escape") {
-            setTitle(task.title);
+            cancelled.current = true;
             e.currentTarget.blur();
           }
         }}
-        className="min-w-0 flex-1 bg-transparent text-[15px] text-[var(--c-ink-2)] focus:outline-none"
+        className="min-w-0 flex-1 rounded bg-transparent text-base text-[var(--c-ink-2)] focus:outline-2 focus:outline-[#a35d4d] md:text-[15px]"
       />
 
       {/* Triage dropdown — choosing a category dispatches the task to the
@@ -196,10 +168,10 @@ function InboxRow({ task }: { task: Task }) {
         onClick={() => deleteTask(task.id)}
         title="Delete"
         aria-label="Delete"
-        className="flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--c-dim)] transition-colors hover:bg-[#f6e0e0] hover:text-[#9b3b3b]"
+        className="flex size-11 shrink-0 items-center justify-center rounded-full text-[var(--c-dim)] transition-colors md:size-8 hover:bg-[#f6e0e0] hover:text-[#9b3b3b]"
       >
         <Trash2 className="size-4" />
       </button>
     </div>
   );
-}
+});

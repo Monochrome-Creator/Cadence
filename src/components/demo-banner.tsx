@@ -27,7 +27,7 @@ export function DemoBanner() {
     <div className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-[#a35d4d] px-4 py-1.5 text-xs font-medium text-white shadow-sm">
       <span className="flex items-center gap-1.5">
         <Sparkles className="size-3.5" />
-        Demo mode — this is a sample workspace, not your account.
+        Demo workspace
       </span>
       <button
         type="button"

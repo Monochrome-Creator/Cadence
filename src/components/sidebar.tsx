@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useSignOut } from "@/components/workspace-session";
+import { usePathname } from "next/navigation";
 import {
   CalendarDays,
   ChevronsLeft,
@@ -20,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useProdStore, type Task } from "@/store/use-prod-store";
 import { getSupabaseClient, isSupabaseConfigured } from "@/utils/supabase/client";
+import { deadlineIso } from "@/lib/deadline";
 import { TimerWidget } from "@/components/timer-widget";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -80,7 +82,7 @@ function countUrgentTasks(tasks: Task[]): number {
   const today = todayISO();
   return tasks.reduce((count, task) => {
     if (task.status === "Done" || task.status === "Inbox") return count;
-    const iso = task.deadline?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    const iso = deadlineIso(task.deadline);
     return iso && iso <= today ? count + 1 : count;
   }, 0);
 }
@@ -90,7 +92,7 @@ function countUrgentTasks(tasks: Task[]): number {
  * auth isn't configured or no one is signed in (local-only mode).
  */
 export function AccountFooter({ collapsed = false }: { collapsed?: boolean }) {
-  const router = useRouter();
+  const signOut = useSignOut();
   const [email, setEmail] = useState<string | null>(null);
 
   useEffect(() => {
@@ -129,13 +131,6 @@ export function AccountFooter({ collapsed = false }: { collapsed?: boolean }) {
       </Link>
     );
   }
-
-  const signOut = async () => {
-    const supabase = getSupabaseClient();
-    if (supabase) await supabase.auth.signOut();
-    router.replace("/login");
-    router.refresh();
-  };
 
   // Collapsed: just the sign-out icon, centered, with the email in the tooltip.
   if (collapsed) {

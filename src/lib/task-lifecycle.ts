@@ -81,9 +81,13 @@ export function isDueToReopen(task: Completable, now: Date): boolean {
  * Inbox. Completed today-tasks don't count against the cap, so finishing one frees
  * a slot.
  */
+export function activeToday(task: { isToday?: boolean; status: string }): boolean {
+  return !!task.isToday && !NOT_ACTIVE_TODAY.includes(task.status);
+}
+
 export function countActiveToday(
   tasks: readonly { isToday?: boolean; status: string }[]
 ): number {
-  return tasks.filter((t) => t.isToday && !NOT_ACTIVE_TODAY.includes(t.status))
+  return tasks.filter(activeToday)
     .length;
 }

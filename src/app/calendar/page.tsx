@@ -1,5 +1,7 @@
 "use client";
 
+import { deadlineIso, formatDeadline, RECURRENCE_LABELS } from "@/lib/deadline";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -9,7 +11,6 @@ import {
   endOfWeek,
   format,
   isSameMonth,
-  isValid,
   parseISO,
   startOfMonth,
   startOfWeek,
@@ -42,7 +43,6 @@ import {
   countActiveTodayTasks,
   todayKey,
   MAX_TODAY_TASKS,
-  type Recurrence,
   type Subtask,
   type Task,
   type TaskPriority,
@@ -58,30 +58,9 @@ const PRIORITY_PILL: Record<TaskPriority, string> = {
   Low: "bg-[var(--c-beige-2)] text-[var(--c-dim)]",
 };
 
-const RECURRENCE_LABELS: Record<Recurrence, string> = {
-  none: "No repeat",
-  daily: "Daily",
-  weekly: "Weekly",
-  monthly: "Monthly",
-  quarterly: "Quarterly",
-};
-
-/** Pull the YYYY-MM-DD portion out of a stored deadline (or "" if unset). */
-function taskDeadlineIso(deadline: string): string {
-  const match = deadline.match(/\d{4}-\d{2}-\d{2}/);
-  if (!match || !isValid(parseISO(match[0]))) return "";
-  return match[0];
-}
-
-/** Render the stored deadline as "29 May" (or "" when unset/invalid). */
-function formatDeadline(deadline: string): string {
-  const iso = taskDeadlineIso(deadline);
-  return iso ? format(parseISO(iso), "dd MMM") : "";
-}
-
 /** Reason label so the plan reads like an assistant's suggestion, not a verdict. */
 function planReason(task: Task, today: string): string {
-  const iso = taskDeadlineIso(task.deadline);
+  const iso = deadlineIso(task.deadline);
   if (iso && iso < today) return "Overdue";
   if (iso && iso === today) return "Due today";
   if (task.recurrence !== "none") return RECURRENCE_LABELS[task.recurrence];
@@ -165,7 +144,7 @@ function PlanCard({
   onRemove: (id: string) => void;
 }) {
   const done = task.status === "Done";
-  const deadline = formatDeadline(task.deadline);
+  const deadline = formatDeadline(task.deadline, "dd MMM");
   const reason = planReason(task, today);
   const subtasks = task.subtasks ?? [];
   const hasSteps = subtasks.length > 0;
@@ -318,7 +297,8 @@ function FocusPicker({ tasks, today }: { tasks: Task[]; today: string }) {
     setExpanded(new Set());
   };
   const handlePick = (id: string) => {
-    if (sendTaskToToday(id)) closeMenu();
+    sendTaskToToday(id);
+    closeMenu();
   };
   const toggleExpand = (id: string) =>
     setExpanded((prev) => {
@@ -343,17 +323,17 @@ function FocusPicker({ tasks, today }: { tasks: Task[]; today: string }) {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        disabled={focusFull || eligible.length === 0}
+        disabled={eligible.length === 0}
         title={
           focusFull
-            ? `Today's focus is full (max ${MAX_TODAY_TASKS})`
+            ? "Swap with a task in Today"
             : eligible.length === 0
               ? "No tasks available to add"
               : "Pick any task to add to today's focus"
         }
         className={cn(
           "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors",
-          focusFull || eligible.length === 0
+          eligible.length === 0
             ? "cursor-not-allowed border border-[var(--c-line)] bg-[var(--c-beige-2)] text-[var(--c-faint)]"
             : "border border-[var(--c-line)] bg-[var(--c-panel)] text-[var(--c-ink-2)] hover:border-[#e4c4a8] hover:text-[#a35d4d]"
         )}
@@ -387,10 +367,10 @@ function FocusPicker({ tasks, today }: { tasks: Task[]; today: string }) {
                 </p>
               ) : (
                 filtered.map((task) => {
-                  const iso = taskDeadlineIso(task.deadline);
+                  const iso = deadlineIso(task.deadline);
                   const overdue = !!iso && iso < today;
                   const dueToday = !!iso && iso === today;
-                  const deadlineLabel = formatDeadline(task.deadline);
+                  const deadlineLabel = formatDeadline(task.deadline, "dd MMM");
                   const total = task.subtasks.length;
                   const stepsDone = task.subtasks.filter(
                     (s) => s.status === "done" || s.status === "cancelled"
@@ -499,7 +479,7 @@ function SuggestionRow({
   onAdd: (id: string) => void;
 }) {
   const reason = planReason(task, today);
-  const deadline = formatDeadline(task.deadline);
+  const deadline = formatDeadline(task.deadline, "dd MMM");
 
   return (
     <div className="flex items-center gap-3 rounded-xl border border-[var(--c-line)] bg-[var(--c-panel)] p-3">
@@ -540,21 +520,20 @@ function SuggestionRow({
       <button
         type="button"
         onClick={() => onAdd(task.id)}
-        disabled={focusFull}
         title={
           focusFull
-            ? `Today's focus is full (max ${MAX_TODAY_TASKS})`
+            ? "Swap with a task in Today"
             : "Add to today's focus"
         }
         className={cn(
           "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors",
           focusFull
-            ? "cursor-not-allowed bg-[var(--c-beige-2)] text-[var(--c-faint)]"
+            ? "bg-[var(--c-beige-2)] text-[var(--c-ink-2)]"
             : "bg-[#a35d4d] text-white hover:bg-[#925040]"
         )}
       >
         <Plus className="size-3.5" />
-        Add
+        {focusFull ? "Swap" : "Add"}
       </button>
     </div>
   );
@@ -574,7 +553,6 @@ function SuggestionCard({
 }) {
   const sendTaskToToday = useProdStore((s) => s.sendTaskToToday);
   const [offset, setOffset] = useState(0);
-  const [full, setFull] = useState(false);
 
   const candidates = useMemo(
     () => suggestFocusCandidates(tasks, today),
@@ -594,11 +572,7 @@ function SuggestionCard({
           (_, i) => candidates[(offset + i) % candidates.length]
         );
 
-  const handleAdd = (id: string) => {
-    const ok = sendTaskToToday(id);
-    if (!ok) setFull(true);
-    else setFull(false);
-  };
+  const handleAdd = (id: string) => sendTaskToToday(id);
 
   return (
     <section className="rounded-2xl border border-[#ecd9c8] bg-gradient-to-br from-[#fbf1e7] to-[var(--c-panel)] p-4 shadow-[0_1px_4px_rgba(74,64,54,0.05)]">
@@ -632,10 +606,9 @@ function SuggestionCard({
         ))}
       </div>
 
-      {(focusFull || full) && (
+      {focusFull && (
         <p className="mt-2.5 text-[12.5px] text-[#9b3b3b]">
-          Today&rsquo;s focus is full ({MAX_TODAY_TASKS} max). Clear one before
-          adding more.
+          Today has {MAX_TODAY_TASKS} active tasks. Choose Swap to change one.
         </p>
       )}
     </section>
@@ -658,7 +631,7 @@ function PlanningCalendar({ tasks, today }: { tasks: Task[]; today: string }) {
   const byDay = useMemo(() => {
     const map = new Map<string, Task[]>();
     for (const t of tasks) {
-      const iso = taskDeadlineIso(t.deadline);
+      const iso = deadlineIso(t.deadline);
       if (!iso) continue;
       const list = map.get(iso);
       if (list) list.push(t);
@@ -682,7 +655,7 @@ function PlanningCalendar({ tasks, today }: { tasks: Task[]; today: string }) {
         (t) =>
           t.status !== "Done" &&
           t.status !== "Inbox" &&
-          taskDeadlineIso(t.deadline) !== selected
+          deadlineIso(t.deadline) !== selected
       )
       .sort((a, b) => a.order - b.order);
   }, [tasks, selected]);

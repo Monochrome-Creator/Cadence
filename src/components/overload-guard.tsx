@@ -1,7 +1,9 @@
 "use client";
 
+import { deadlineIso } from "@/lib/deadline";
+
 import { useEffect, useMemo, useRef } from "react";
-import { format, isValid, parseISO } from "date-fns";
+import { format, parseISO } from "date-fns";
 
 import { useProdStore, type Task } from "@/store/use-prod-store";
 import { useToastStore } from "@/store/use-toast";
@@ -17,19 +19,12 @@ import { useToastStore } from "@/store/use-toast";
  */
 const CRITICAL_PER_DAY_LIMIT = 3;
 
-/** Pull the yyyy-MM-dd out of a stored deadline, or "" if unset/invalid. */
-function deadlineIso(deadline: string): string {
-  const match = deadline.match(/\d{4}-\d{2}-\d{2}/);
-  return match && isValid(parseISO(match[0])) ? match[0] : "";
-}
-
 /** An active (non-Done, non-Inbox) Critical task that has a real deadline. */
 function isHeavy(task: Task): boolean {
   return (
     task.priority === "Critical" &&
     task.status !== "Done" &&
-    task.status !== "Inbox" &&
-    !!deadlineIso(task.deadline)
+    task.status !== "Inbox"
   );
 }
 
@@ -52,6 +47,7 @@ export function OverloadGuard() {
     for (const t of tasks) {
       if (!isHeavy(t)) continue;
       const iso = deadlineIso(t.deadline);
+      if (!iso) continue;
       counts.set(iso, (counts.get(iso) ?? 0) + 1);
     }
     const result = new Map<string, number>();

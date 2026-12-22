@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { deadlineIso, formatDeadline, RECURRENCE_LABELS } from "@/lib/deadline";
+
+import { memo, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import TextareaAutosize from "react-textarea-autosize";
 import {
@@ -24,7 +26,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { format, isValid, parseISO } from "date-fns";
+import { format } from "date-fns";
 import {
   ArrowDown,
   ArrowUp,
@@ -76,13 +78,14 @@ import {
   type TaskPriority,
   type TaskStatus,
 } from "@/store/use-prod-store";
-import { useToastStore } from "@/store/use-toast";
 import { PILLAR_THEME } from "@/lib/life-pillars";
 import { cn } from "@/lib/utils";
 import {
   DeadlineReminderModal,
   isMissingDeadline,
 } from "@/components/deadline-reminder-modal";
+import * as details from "@/lib/machines/details";
+import { TaskEntry } from "@/components/task-entry";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -171,14 +174,6 @@ const RECURRENCES: Recurrence[] = [
   "monthly",
   "quarterly",
 ];
-const RECURRENCE_LABELS: Record<Recurrence, string> = {
-  none: "No repeat",
-  daily: "Daily",
-  weekly: "Weekly",
-  monthly: "Monthly",
-  quarterly: "Quarterly",
-};
-
 const PILL_TRIGGER =
   "h-auto w-auto justify-center gap-1 rounded-full border-0 px-3 py-2 text-xs font-medium shadow-none md:w-full md:py-1";
 
@@ -194,9 +189,6 @@ const GRID_COLS =
 const TASK_COL_MIN = 260;
 const TASK_COL_MAX = 460;
 const TASK_COL_STORAGE_KEY = "cadence:taskColWidth";
-
-/** Human-readable deadline: "29 May 2026" (two-digit day, abbr month, full year). */
-const DEADLINE_FORMAT = "dd MMM yyyy";
 
 /** All selectable micro-task depths. */
 const SUBTASK_LEVELS: SubtaskLevel[] = ["L1", "L2", "L3"];
@@ -293,30 +285,9 @@ const BOARD_LAYOUTS: {
 /*                              Deadline helpers                              */
 /* -------------------------------------------------------------------------- */
 
-/** Pull a yyyy-MM-dd value out of a stored deadline string (or "" if none). */
-function toDateInputValue(deadline: string): string {
-  const match = deadline.match(/\d{4}-\d{2}-\d{2}/);
-  if (!match) return "";
-  return isValid(parseISO(match[0])) ? match[0] : "";
-}
-
-/** Render the stored deadline as the strict "29 May 2026" format. */
-function formatDeadline(deadline: string): string {
-  const iso = toDateInputValue(deadline);
-  if (!iso) return "";
-  return format(parseISO(iso), DEADLINE_FORMAT);
-}
-
-/** Tight "5 Jun" form for the inline micro-task deadline chips. */
-function formatCompactDeadline(deadline: string): string {
-  const iso = toDateInputValue(deadline);
-  if (!iso) return "";
-  return format(parseISO(iso), "d MMM");
-}
-
 /** True when a task has a valid deadline strictly before today (yyyy-MM-dd). */
 function isOverdueTask(deadline: string, todayIso: string): boolean {
-  const iso = toDateInputValue(deadline);
+  const iso = deadlineIso(deadline);
   return !!iso && iso < todayIso;
 }
 
@@ -331,8 +302,8 @@ function DeadlineField({
   value: string;
   onChange: (next: string) => void;
 }) {
-  const iso = toDateInputValue(value);
-  const display = formatCompactDeadline(value);
+  const iso = deadlineIso(value);
+  const display = formatDeadline(value, "d MMM");
 
   return (
     <div className="relative flex min-h-11 w-full items-center rounded-lg border border-[var(--c-line)] bg-[var(--c-panel-soft)] px-3 transition-colors focus-within:border-[#a35d4d] focus-within:ring-2 focus-within:ring-[#a35d4d]/15 md:min-h-0 md:rounded-md md:border-transparent md:bg-transparent md:px-2">
@@ -450,7 +421,7 @@ function MicroDeadlineField({
   value: string;
   onChange: (next: string) => void;
 }) {
-  const display = formatCompactDeadline(value);
+  const display = formatDeadline(value, "d MMM");
 
   return (
     <div className="relative shrink-0">
@@ -469,7 +440,7 @@ function MicroDeadlineField({
           itself, so the OS picker opens reliably on mobile. */}
       <input
         type="date"
-        value={toDateInputValue(value)}
+        value={deadlineIso(value)}
         onChange={(e) => onChange(e.target.value)}
         onClick={(e) => {
           try {
@@ -851,17 +822,9 @@ function MicroTaskPanel({ task }: { task: Task }) {
     }
   };
 
-  const [newSubtask, setNewSubtask] = useState("");
   const [newLevel, setNewLevel] = useState<SubtaskLevel>("L1");
   // Id of a freshly inserted micro-task whose field should grab focus.
   const [focusId, setFocusId] = useState<string | null>(null);
-
-  const commitSubtask = () => {
-    const title = newSubtask.trim();
-    if (!title) return;
-    addSubtask(task.id, title, newLevel);
-    setNewSubtask("");
-  };
 
   // Insert a blank child one level deeper, directly below `subtask`.
   const insertChild = (subtaskId: string, level: SubtaskLevel) => {
@@ -956,24 +919,14 @@ function MicroTaskPanel({ task }: { task: Task }) {
               </button>
             ))}
           </div>
-          <Input
-            value={newSubtask}
-            onChange={(e) => setNewSubtask(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") commitSubtask();
-            }}
-            placeholder={`New ${newLevel} micro-task…`}
-            className="h-10 min-w-0 flex-1 border-[var(--c-line-strong)] bg-[var(--c-panel-soft)] text-[15px] text-[var(--c-ink-2)] shadow-none focus-visible:border-[#a35d4d] md:h-8 md:text-sm"
-          />
-          <Button
-            size="sm"
-            onClick={commitSubtask}
-            disabled={newSubtask.trim().length === 0}
-            className="h-10 shrink-0 bg-[#a35d4d] text-white hover:bg-[#8f4f41] disabled:opacity-40 md:h-8"
-          >
-            <Plus className="size-3.5" />
-            Add Micro-task
-          </Button>
+          <div className="flex min-w-0 basis-full rounded-lg border border-[var(--c-line-strong)] bg-[var(--c-panel-soft)] p-1 md:flex-1">
+            <TaskEntry
+              autoFocus={false}
+              placeholder={`New ${newLevel} micro-task…`}
+              buttonText="Add Micro-task"
+              onAdd={(title) => addSubtask(task.id, title, newLevel)}
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -1188,7 +1141,7 @@ function CategoryPicker({
   );
 }
 
-function SortableTaskCard({
+const SortableTaskCard = memo(function SortableTaskCard({
   task,
   isActive,
   dragEnabled,
@@ -1208,7 +1161,6 @@ function SortableTaskCard({
   const setActiveTask = useProdStore((state) => state.setActiveTask);
   const sendTaskToToday = useProdStore((state) => state.sendTaskToToday);
   const returnTaskToInbox = useProdStore((state) => state.returnTaskToInbox);
-  const showToast = useToastStore((state) => state.showToast);
   const goals = useProdStore((state) => state.goals);
 
   // A task with no micro-tasks owns an editable manual percentage; once it has
@@ -1243,35 +1195,12 @@ function SortableTaskCard({
     }
   };
 
-  // Completion circle next to the title — force-complete (or reopen) the task.
-  const handleToggleComplete = () => {
-    if (isDone) {
-      updateTask(task.id, {
-        status: "Working on it",
-        ...(hasSubtasks ? {} : { progress: 0 }),
-      });
-    } else {
-      updateTask(task.id, {
-        status: "Done",
-        ...(hasSubtasks ? {} : { progress: 100 }),
-      });
-    }
-  };
+  const handleToggleComplete = () => handleStatusChange(isDone ? "Working on it" : "Done");
 
-  // GTD "Send to Today": promote onto the Dashboard's Daily Action list. The
-  // store enforces the 5-task cap and returns false (without mutating) when it's
-  // full — surface that as the high-visibility red capacity toast.
-  const handleSendToToday = () => {
-    if (!sendTaskToToday(task.id)) {
-      showToast({
-        variant: "error",
-        message:
-          "Capacity reached: Your brain can only handle 5 non-negotiable tasks per day. Finish one first.",
-      });
-    }
-  };
+  const handleSendToToday = () => sendTaskToToday(task.id);
 
-  const [expanded, setExpanded] = useState(false);
+  const [panel, dispatch] = useReducer(details.transition, details.initial);
+  const expanded = panel.status === "open";
 
   const {
     attributes,
@@ -1364,7 +1293,8 @@ function SortableTaskCard({
           {/* Collapse / expand chevron — far left of the row */}
           <button
             type="button"
-            onClick={() => setExpanded((v) => !v)}
+            data-state={panel.status}
+            onClick={() => dispatch({ type: expanded ? "close" : "open" })}
             aria-expanded={expanded}
             aria-label={expanded ? "Collapse micro-tasks" : "Expand micro-tasks"}
             className="order-1 flex size-9 shrink-0 items-center justify-center rounded-md text-[var(--c-dim)] transition-colors hover:bg-[var(--c-beige)] hover:text-[#a35d4d] md:order-none md:size-6"
@@ -1636,8 +1566,9 @@ function SortableTaskCard({
       {/* Inline (non-compact) layouts: smoothly animated micro-task compartment.
           In the narrow Columns layout the indented tree would be unreadable, so
           there we surface the same panel in a roomy modal instead (below). */}
-      {!compact && (
+      {!compact && panel.status !== "unopened" && (
         <div
+          inert={!expanded}
           className={cn(
             "grid transition-all duration-300 ease-out",
             expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
@@ -1662,11 +1593,11 @@ function SortableTaskCard({
       )}
 
       {compact && expanded && (
-        <MicroTaskModal task={task} onClose={() => setExpanded(false)} />
+        <MicroTaskModal task={task} onClose={() => dispatch({ type: "close" })} />
       )}
     </div>
   );
-}
+});
 
 /* -------------------------------------------------------------------------- */
 /*                    Roomy micro-task modal (Columns view)                   */
@@ -1945,11 +1876,51 @@ function resolveOverSection(over: DragOverEvent["over"]): string | null {
 /*                                 Board page                                 */
 /* -------------------------------------------------------------------------- */
 
+function BoardComposer({ category, onCancel }: { category: string; onCancel: () => void }) {
+  const addTask = useProdStore((state) => state.addTask);
+  const [lifePillar, setLifePillar] = useState<LifePillar>();
+  const [deadline, setDeadline] = useState("");
+
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-[#a35d4d]/30 bg-[var(--c-panel)] p-3 shadow-sm">
+      <div className="flex items-center gap-1">
+        <TaskEntry
+          placeholder={`Add to ${category}`}
+          onCancel={onCancel}
+          onAdd={(title) => {
+            addTask({
+              title, category, deadline, status: "Not Started", priority: "Medium",
+              pomodorosLogged: 0, ...(lifePillar ? { lifePillar } : {}),
+            });
+            setDeadline("");
+          }}
+        />
+        <button
+          type="button"
+          aria-label="Cancel"
+          title="Cancel"
+          onClick={onCancel}
+          className="flex size-11 shrink-0 items-center justify-center rounded-full text-[var(--c-dim)] hover:bg-[var(--c-beige)] md:size-9"
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--c-dim)] max-md:[&>button]:min-h-11">
+        <span className="hidden md:inline">Life pillar</span>
+        <PillarSelect value={lifePillar} onChange={setLifePillar} />
+        <span className="ml-2 hidden md:inline">Deadline</span>
+        <div className="w-fit">
+          <DeadlineField value={deadline} onChange={setDeadline} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function BoardPage() {
   const tasks = useProdStore((state) => state.tasks);
   const categories = useProdStore((state) => state.categories);
   const activeTaskId = useProdStore((state) => state.activeTaskId);
-  const addTask = useProdStore((state) => state.addTask);
   const reorderTasks = useProdStore((state) => state.reorderTasks);
   const moveTask = useProdStore((state) => state.moveTask);
   const addCategory = useProdStore((state) => state.addCategory);
@@ -2135,11 +2106,6 @@ export default function BoardPage() {
 
   // Which category section currently has its inline "add task" row open.
   const [addingCategory, setAddingCategory] = useState<string | null>(null);
-  const [newTitle, setNewTitle] = useState("");
-  // Optional life pillar to stamp on the task being composed.
-  const [newPillar, setNewPillar] = useState<LifePillar | undefined>(undefined);
-  // Optional deadline (yyyy-MM-dd) to stamp on the task being composed.
-  const [newDeadline, setNewDeadline] = useState("");
 
   // Inline category header rename + the bottom "new category" composer.
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
@@ -2357,38 +2323,6 @@ export default function BoardPage() {
     setDraggingCategory(null);
   };
 
-  // Creates a task pre-assigned to the section it was added from, and keeps the
-  // input open for rapid entry within that same category.
-  const commitNewTask = (category: string) => {
-    const title = newTitle.trim();
-    if (!title) return;
-    addTask({
-      title,
-      status: "Not Started",
-      priority: "Medium",
-      deadline: newDeadline,
-      pomodorosLogged: 0,
-      category,
-      ...(newPillar ? { lifePillar: newPillar } : {}),
-    });
-    setNewTitle("");
-    setNewDeadline("");
-  };
-
-  const startAdding = (category: string) => {
-    setAddingCategory(category);
-    setNewTitle("");
-    setNewPillar(undefined);
-    setNewDeadline("");
-  };
-
-  const cancelAdding = () => {
-    setAddingCategory(null);
-    setNewTitle("");
-    setNewPillar(undefined);
-    setNewDeadline("");
-  };
-
   /* ----------------------------- category CRUD ---------------------------- */
 
   const startRename = (category: string) => {
@@ -2435,7 +2369,7 @@ export default function BoardPage() {
   };
 
   return (
-    <div ref={boardRef} className="px-8 py-10">
+    <div ref={boardRef} className="px-3 py-7 md:px-8 md:py-10">
       <div className="board-canvas mx-auto max-w-6xl">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -2910,66 +2844,23 @@ export default function BoardPage() {
                       </CategoryDropZone>
                     </SortableContext>
 
-                    {/* Add Task — scoped to this category */}
-                    <div className="mt-4">
-                      {addingCategory === category ? (
-                      <div className="flex flex-col gap-2.5 rounded-xl border border-[#a35d4d]/30 bg-[var(--c-panel)] p-4 shadow-[0_1px_4px_rgba(74,64,54,0.05)]">
-                        <div className="flex items-center gap-3">
-                          <Plus className="size-5 shrink-0 text-[#a35d4d]" />
-                          <Input
-                            autoFocus
-                            value={newTitle}
-                            onChange={(e) => setNewTitle(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") commitNewTask(category);
-                              if (e.key === "Escape") cancelAdding();
-                            }}
-                            placeholder={`Add to ${category} — press Enter`}
-                            className="border-transparent bg-transparent text-[var(--c-ink-2)] shadow-none focus-visible:border-[#a35d4d]"
-                          />
-                          <Button
-                            onClick={() => commitNewTask(category)}
-                            disabled={newTitle.trim().length === 0}
-                            className="bg-[#a35d4d] text-white hover:bg-[#8f4f41] disabled:opacity-40"
-                          >
-                            Add
-                          </Button>
-                          <button
-                            type="button"
-                            title="Cancel"
-                            onClick={cancelAdding}
-                            className="flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--c-dim)] transition-colors hover:bg-[var(--c-beige)] hover:text-[var(--c-ink-2)]"
-                          >
-                            <X className="size-4" />
-                          </button>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-8 text-[12px] text-[var(--c-dim)]">
-                          <div className="flex items-center gap-2">
-                            <span>Life pillar:</span>
-                            <PillarSelect value={newPillar} onChange={setNewPillar} />
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span>Deadline:</span>
-                            <DeadlineField
-                              value={newDeadline}
-                              onChange={setNewDeadline}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => startAdding(category)}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[var(--c-line-strong)] bg-[var(--c-panel-soft)] py-4 text-sm font-medium text-[var(--c-dim)] transition-colors hover:border-[#a35d4d]/50 hover:bg-[var(--c-beige-2)] hover:text-[#a35d4d]"
-                      >
-                        <Plus className="size-4" />
-                        Add Task
-                      </button>
+                    </>
                     )}
-                  </div>
-                  </>
-                  )}
+                    {/* Collapse hides the composer without discarding its draft. */}
+                    <div hidden={isCollapsed} className="mt-4">
+                      {addingCategory === category ? (
+                        <BoardComposer category={category} onCancel={() => setAddingCategory(null)} />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setAddingCategory(category)}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[var(--c-line-strong)] bg-[var(--c-panel-soft)] py-4 text-sm font-medium text-[var(--c-dim)] transition-colors hover:border-[#a35d4d]/50 hover:bg-[var(--c-beige-2)] hover:text-[#a35d4d]"
+                        >
+                          <Plus className="size-4" />
+                          Add Task
+                        </button>
+                      )}
+                    </div>
                   </section>
                   )}
                   </SortableCategorySection>

@@ -1,8 +1,9 @@
 "use client";
 
+import { deadlineIso, formatDeadline } from "@/lib/deadline";
+
 import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
-import { format, isValid, parseISO } from "date-fns";
 import {
   AlertTriangle,
   CalendarClock,
@@ -28,23 +29,11 @@ import { cn } from "@/lib/utils";
  */
 const STRIKES_LIMIT = 3;
 
-/** Pull the yyyy-MM-dd out of a stored deadline, or "" if unset/invalid. */
-function deadlineIso(deadline: string): string {
-  const match = deadline.match(/\d{4}-\d{2}-\d{2}/);
-  return match && isValid(parseISO(match[0])) ? match[0] : "";
-}
-
 /** An active, non-Inbox task whose deadline is in the past. */
 function isOverdue(task: Task, today: string): boolean {
   if (task.status === "Done" || task.status === "Inbox") return false;
   const iso = deadlineIso(task.deadline);
   return !!iso && iso < today;
-}
-
-/** Render a stored deadline as "14 Jun" (or "" when unset/invalid). */
-function dueLabel(deadline: string): string {
-  const iso = deadlineIso(deadline);
-  return iso ? format(parseISO(iso), "d MMM") : "";
 }
 
 /** Short label for a repeat interval, e.g. "week" for a weekly task. */
@@ -237,7 +226,7 @@ export function OverdueReviewModal() {
               // Strikes/escalation only apply to one-off tasks — a repeating task
               // is meant to keep coming back, so it never "runs out of moves".
               const escalated = !repeats && strikes >= STRIKES_LIMIT;
-              const due = dueLabel(task.deadline);
+              const due = formatDeadline(task.deadline, "d MMM");
 
               return (
                 <div

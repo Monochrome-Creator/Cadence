@@ -79,7 +79,7 @@ Still EXCLUDED: recurrence changes, goal deletion, moving subtasks between tasks
 
 **Goals.** Stored on the user row as one list, so `updated_at` versions the whole list — editing goal A makes a write based on the old version of goal B 409 (safe; re-read and retry). `target_date: YYYY-MM-DD | null`, `status: active | done`. Linking a task to a goal is `PATCH /api/tasks/:id { goal_id }`.
 
-**Daily plan.** The Dashboard's main list is the `is_today` flag on tasks (`PATCH /api/tasks/:id { is_today: true }`), capped at 5 active (not Done/Inbox) tasks like the app → 400 past the cap. `manual_task_ids` is the hand-picked Focus list for `date`; send the user's local date (Singapore). Moving to a new date replays the app's day rollover (yesterday's unfinished picks become the `review`); a date before the current plan's date → 400.
+**Daily plan.** The Dashboard's main list is the `is_today` flag on tasks (`PATCH /api/tasks/:id { is_today: true }`), capped at 5 active (not Done/Inbox) tasks like the app → 400 past the cap. A status-only change that reactivates a previously flagged task while full leaves it in Workspace with is_today false. The five active choices keep their places. `manual_task_ids` is the hand-picked Focus list for `date`; send the user's local date (Singapore). Moving to a new date replays the app's day rollover (yesterday's unfinished picks become the `review`); a date before the current plan's date → 400.
 
 **Categories.** Full ordered list replace. Tasks are not modified: a task whose category is dropped still shows as its own column. To rename a category, PATCH the tasks' `category` and PUT the new list.
 
@@ -109,6 +109,14 @@ Codes: `unauthorized` (401), `not_found` (404), `validation_error` (400), `confl
 - Each request is logged as one JSON line (`tag: "tasks-api"`): timestamp, method, route template (no ids), key id (first 8 hex chars of the key's SHA-256), status, duration, plus `reopen: true` on a Done → not-Done PATCH. No titles, bodies or keys. (Vercel's own platform request log still records the raw URL path and query string.)
 
 ## 5. Task lifecycle semantics
+
+### Personal task editor
+
+Personal agents use separate expiring credentials whose SHA-256 digests are stored in `CADENCE_TASK_EDITOR_GRANTS`. This is a JSON array of `{ digest, expiresAt }` entries, with expiration in Unix milliseconds. Use a separate `cdta_` credential plus 32 random bytes encoded as base64url for each client.
+
+These credentials support task list and detail reads and the existing single-task PATCH route. They can write `title`, `status`, `priority`, and `deadline`. Responses include those fields, the task ID, the version, and whether the task recurs. Other routes and fields require the original API access. Send `X-Cadence-Task-Editor-Check: 1` on `GET /api/tasks` to check the editor credential without reading the board.
+
+For an edit, send the exact `expected_updated_at` from the latest read. A 409 means the edit did not save. Review the current task before retrying. The recurring completion rule below still applies.
 
 - **Completion:** idempotent — completing an already-Done task returns 200 with `changed: false` and writes nothing (no conflict check, since nothing is written).
 - **Status transitions:** any → Done allowed; Done → not-Done allowed via PATCH (reopen), logged. `completed_at` is set by the DB trigger when a task becomes Done (via the API or the app) and cleared when it is reopened.

@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import {
   ApiError,
   assertNotRecurringCompletion,
-  assertTodayCapacity,
+  hasTodayCapacity,
+  MAX_TODAY_TASKS,
   casUpdate,
   conflict,
   fetchTask,
@@ -14,9 +15,12 @@ import {
   readJsonObject,
   requireExpectedUpdatedAt,
   toApiTask,
+  toTaskEditorTask,
   validation,
   type TaskRow,
 } from "@/lib/tasks-api";
+import { activeToday } from "@/lib/task-lifecycle";
+import { TASK_EDITOR_FIELDS } from "@/lib/task-editor-grants";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +29,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/tasks/[id]">
   return handle(request, "GET /api/tasks/:id", async (api) => {
     const task = await fetchTask(api, (await ctx.params).id);
     if (!task) throw notFound();
-    return NextResponse.json({ task: toApiTask(task) });
+    return NextResponse.json({ task: api.access === "task-edit" ? toTaskEditorTask(task) : toApiTask(task) });
   });
 }
 
@@ -49,9 +53,10 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/tasks/[id]
   return handle(request, "PATCH /api/tasks/:id", async (api) => {
     const body = await readJsonObject(request);
     const expected = requireExpectedUpdatedAt(body);
-    const changes = pickFields(body, PATCH_FIELDS, ["expected_updated_at"]);
+    const allowed = api.access === "task-edit" ? TASK_EDITOR_FIELDS : PATCH_FIELDS;
+    const changes = pickFields(body, allowed, ["expected_updated_at"]);
     if (Object.keys(changes).length === 0) {
-      throw validation("No updatable fields given", { allowed: PATCH_FIELDS });
+      throw validation("No updatable fields given", { allowed });
     }
 
     const current = await fetchTask(api, (await ctx.params).id);
@@ -59,8 +64,19 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/tasks/[id]
     if (changes.status === "Done" && current.status !== "Done") {
       assertNotRecurringCompletion(current);
     }
-    if (changes.is_today === true && !current.is_today) {
-      await assertTodayCapacity(api, current.id);
+    const previouslyActive = activeToday({ isToday: current.is_today, status: current.status });
+    const nowActive = activeToday({
+      isToday: (changes.is_today as boolean | undefined) ?? current.is_today,
+      status: (changes.status as string | undefined) ?? current.status,
+    });
+    if (nowActive && !previouslyActive && !(await hasTodayCapacity(api, current.id))) {
+      if (changes.is_today === true) {
+        throw validation(`Today already has ${MAX_TODAY_TASKS} active tasks (the app's cap)`, {
+          max_today_tasks: MAX_TODAY_TASKS,
+        });
+      }
+      // A status-only reopen is still allowed. Leave the existing five untouched.
+      changes.is_today = false;
     }
 
     const attempted = { ...body };
@@ -68,7 +84,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/tasks/[id]
     const updated = await casUpdate(api, current, expected, changes, attempted);
     // Spec §5: reopening a Done task is allowed but logged.
     if (current.status === "Done" && updated.status !== "Done") api.logExtra.reopen = true;
-    return NextResponse.json({ task: toApiTask(updated) });
+    return NextResponse.json({ task: api.access === "task-edit" ? toTaskEditorTask(updated) : toApiTask(updated) });
   });
 }
 
