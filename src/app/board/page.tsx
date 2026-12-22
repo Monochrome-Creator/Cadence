@@ -1882,7 +1882,7 @@ function BoardComposer({ category, onCancel }: { category: string; onCancel: () 
   const [deadline, setDeadline] = useState("");
 
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-[#a35d4d]/30 bg-[var(--c-panel)] p-3 shadow-sm">
+    <div data-cadence-draft={deadline || lifePillar ? "task details" : undefined} className="flex flex-col gap-2 rounded-xl border border-[#a35d4d]/30 bg-[var(--c-panel)] p-3 shadow-sm">
       <div className="flex items-center gap-1">
         <TaskEntry
           placeholder={`Add to ${category}`}
@@ -2883,6 +2883,7 @@ export default function BoardPage() {
                       if (e.key === "Enter") commitNewCategory();
                       if (e.key === "Escape") cancelNewCategory();
                     }}
+                    data-cadence-draft={newCategoryName ? "category" : undefined}
                     placeholder="New category name — press Enter"
                     className="border-transparent bg-transparent text-[var(--c-ink-2)] shadow-none focus-visible:border-[#a35d4d]"
                   />

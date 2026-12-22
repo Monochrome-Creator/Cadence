@@ -136,6 +136,7 @@ function AddGoalForm({ onDone }: { onDone: () => void }) {
           if (e.key === "Enter") commit();
           if (e.key === "Escape") onDone();
         }}
+        data-cadence-draft={title || description || targetDate || pillar ? "goal" : undefined}
         placeholder="What's the big goal? e.g. Build a $500k portfolio"
         maxLength={120}
         className="rounded-xl border border-[var(--c-line)] bg-[var(--c-panel-soft)] px-4 py-3 text-[15px] text-[var(--c-ink-2)] placeholder:text-[var(--c-dim)] outline-none transition-colors focus:border-[#a35d4d]/50 focus:ring-2 focus:ring-[#a35d4d]/15"
@@ -657,6 +658,7 @@ function ThemeCard({ theme, today }: { theme: Theme; today: string }) {
                 setAdding(false);
               }
             }}
+            data-cadence-draft={behDraft ? "behaviour" : undefined}
             placeholder="New behaviour…"
             maxLength={60}
             className="w-40 rounded-full border border-[#a35d4d]/40 bg-[var(--c-panel-soft)] px-3 py-1 text-[12.5px] text-[var(--c-ink-2)] placeholder:text-[var(--c-dim)] outline-none"
@@ -1000,6 +1002,7 @@ function MandalaSection() {
               setAddingTheme(false);
             }
           }}
+          data-cadence-draft={themeDraft ? "theme" : undefined}
           placeholder="New theme, e.g. Health"
           maxLength={40}
           className="rounded-2xl border border-[#a35d4d]/40 bg-[var(--c-panel-soft)] px-4 py-3 text-[14px] text-[var(--c-ink-2)] placeholder:text-[var(--c-dim)] outline-none"

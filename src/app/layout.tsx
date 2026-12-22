@@ -16,6 +16,7 @@ import { SyncReviewModal } from "@/components/sync-review-modal";
 import { TimerClock } from "@/components/timer-clock";
 import { WorkspaceSession } from "@/components/workspace-session";
 import { TodaySwap } from "@/components/task-decisions";
+import { UpdateNotice } from "@/components/update-notice";
 import { Toaster } from "@/components/toaster";
 
 const geistSans = Geist({
@@ -85,6 +86,7 @@ export default function RootLayout({
         <TimerClock />
         <ConnectionStatus />
         <DebugPanel />
+        <UpdateNotice />
         <PwaInstallPrompt />
         <QuickAddModal />
         <Sidebar />

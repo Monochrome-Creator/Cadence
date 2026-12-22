@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { NextConfig } from "next";
 
 // When building for GitHub Pages (GITHUB_PAGES=true in the Actions workflow),
@@ -5,6 +6,11 @@ import type { NextConfig } from "next";
 const isGhPages = process.env.GITHUB_PAGES === "true";
 
 const nextConfig: NextConfig = {
+  // One public build identifier shared by the shipped JS and the static release marker.
+  env: {
+    NEXT_PUBLIC_CADENCE_BUILD: process.env.VERCEL_DEPLOYMENT_ID ||
+      process.env.VERCEL_GIT_COMMIT_SHA || process.env.NEXT_PUBLIC_CADENCE_BUILD || randomUUID(),
+  },
   // Pin the workspace root to this project. Next infers the root from the
   // nearest lockfile walking upwards, which finds a stray ~/package-lock.json
   // and scopes the dev file watcher to the entire home directory.

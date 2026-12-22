@@ -10,6 +10,7 @@ export const PROMPT_ORDER = [
   "missedPlan",
   "overdueReview",
   "deadlineReminder",
+  "updateNotice",
   "installPrompt",
 ] as const;
 export type PromptId = (typeof PROMPT_ORDER)[number];

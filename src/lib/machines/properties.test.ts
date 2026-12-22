@@ -5,7 +5,7 @@ import * as details from "./details.ts";
 import * as sync from "./sync.ts";
 import * as timer from "./timer.ts";
 
-// The reference model represents outstanding requests as five independent bits.
+// The reference model represents outstanding requests as independent bits.
 // Checking the initial state and closure for every bitset and event covers any trace.
 test("every prompt transition presents exactly the highest-priority requester", () => {
   const order = [
@@ -14,6 +14,7 @@ test("every prompt transition presents exactly the highest-priority requester", 
     "missedPlan",
     "overdueReview",
     "deadlineReminder",
+    "updateNotice",
     "installPrompt",
   ] as const;
   assert.deepEqual(prompts.PROMPT_ORDER, order);

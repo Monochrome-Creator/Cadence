@@ -71,6 +71,9 @@ try {
     const req = route.request(),
       url = new URL(req.url()),
       path = url.pathname;
+    if (url.origin === origin && path === "/version.json") {
+      return route.fulfill({ json: { build: "synthetic-next-release" } });
+    }
     if (url.origin === origin) return route.continue();
     if (url.origin !== api) return route.abort();
     const reply = (json, status = 200) =>
@@ -157,6 +160,11 @@ try {
   await input.fill("Do not lose me");
   await input.press("Enter");
   await page.getByRole("button", { name: /Connection: Sync error/ }).waitFor();
+  await button("Update now").click();
+  await page.getByText("Sync pending task changes first.").waitFor();
+  assert.equal(logout, 0);
+  await button("Later").click();
+  console.log("PASS an update cannot reload over an unconfirmed task save");
   if (mobile) await menu();
   else await button("Sign out").first().click();
   await button("Cancel").click();
