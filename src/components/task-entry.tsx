@@ -41,6 +41,7 @@ export function TaskEntry({
     >
       <input
         ref={input}
+        data-task-entry={placeholder}
         autoFocus={autoFocus}
         aria-label={placeholder}
         placeholder={placeholder}
