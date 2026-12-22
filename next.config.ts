@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { NextConfig } from "next";
+import { version } from "./package.json";
 
 // When building for GitHub Pages (GITHUB_PAGES=true in the Actions workflow),
 // export a fully-static site with the repo name as the base path.
@@ -8,6 +9,7 @@ const isGhPages = process.env.GITHUB_PAGES === "true";
 const nextConfig: NextConfig = {
   // One public build identifier shared by the shipped JS and the static release marker.
   env: {
+    NEXT_PUBLIC_CADENCE_VERSION: version,
     NEXT_PUBLIC_CADENCE_BUILD: process.env.VERCEL_DEPLOYMENT_ID ||
       process.env.VERCEL_GIT_COMMIT_SHA || process.env.NEXT_PUBLIC_CADENCE_BUILD || randomUUID(),
   },

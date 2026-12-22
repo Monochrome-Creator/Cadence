@@ -3,7 +3,7 @@ export const dynamic = "force-static";
 
 export function GET() {
   return Response.json(
-    { build: process.env.NEXT_PUBLIC_CADENCE_BUILD },
+    { version: process.env.NEXT_PUBLIC_CADENCE_VERSION, build: process.env.NEXT_PUBLIC_CADENCE_BUILD },
     { headers: { "Cache-Control": "no-store, max-age=0, must-revalidate" } },
   );
 }

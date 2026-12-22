@@ -5,7 +5,7 @@ export type State =
   | { status: "verifying"; build: string };
 
 export type Event =
-  | { type: "checked"; build: string; current: string }
+  | { type: "checked"; build: string; current: string; manual?: boolean }
   | { type: "later" }
   | { type: "verify" }
   | { type: "interrupted" }
@@ -22,7 +22,13 @@ export function transition(state: State, event: Event): State {
     case "checked":
       if (!validBuild(event.build)) return state;
       if (event.build === event.current) return initial;
-      if (state.status !== "current" && state.build === event.build) return state;
+      // Later silences automatic checks. A manual request can reopen the same release.
+      if (
+        state.status !== "current" &&
+        state.build === event.build &&
+        !(event.manual && state.status === "later")
+      )
+        return state;
       return { status: "available", build: event.build };
     case "interrupted":
       return state.status === "verifying" ? { status: "available", build: state.build } : state;
