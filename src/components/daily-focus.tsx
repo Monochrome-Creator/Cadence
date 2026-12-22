@@ -1,68 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
-import { VersionCheck } from "@/components/version-check";
 import { Pause, Play } from "lucide-react";
-import { dailyFocus, pendingChanges, readerLabel } from "@/lib/daily-focus";
+import { dailyFocus } from "@/lib/daily-focus";
 import { secondsLeft, TIMER_DURATIONS } from "@/lib/machines/timer";
-import { IS_DEMO, useProdStore, type Task } from "@/store/use-prod-store";
-import { withTimeout } from "@/store/cloud-sync";
-import { getSupabaseClient } from "@/utils/supabase/client";
-
-function ReaderStatus({ now }: { now: number }) {
-  const [status, setStatus] = useState<{ data: unknown; errorCode?: string }>();
-  useEffect(() => {
-    let serial = 0;
-    const check = async () => {
-      const request = ++serial;
-      try {
-        const client = getSupabaseClient();
-        if (!client) throw new Error("Cloud unavailable");
-        const { data, error } = await withTimeout(client.rpc("astra_reader_status"), "Check reader");
-        if (request === serial) setStatus(error ? { data: null, errorCode: error.code } : { data });
-      } catch {
-        if (request === serial) setStatus({ data: null });
-      }
-    };
-    void check();
-    window.addEventListener("focus", check);
-    return () => {
-      serial++;
-      window.removeEventListener("focus", check);
-    };
-  }, []);
-  return <>{status === undefined ? "Checking…" : readerLabel(status.data, now, status.errorCode)}</>;
-}
-
-const syncText = {
-  disabled: "Local only", signedOut: "Signed out", connecting: "Syncing…",
-  synced: "Connected", needsReview: "Review edits", offline: "Offline", error: "Sync failed",
-};
-
-function SyncDetails({ now }: { now: Date }) {
-  const sync = useProdStore((state) => state.sync.status);
-  const last = useProdStore((state) => state.lastSyncAt);
-  const pending = useProdStore((state) => pendingChanges(
-    state.unsyncedTaskIds, state.unsyncedDeletedIds, state.unsyncedDeletedSubtaskIds
-  ));
-  if (IS_DEMO || sync === "disabled" || sync === "signedOut") {
-    return <p className="mt-4 text-sm text-[var(--c-dim)]">{IS_DEMO ? "Demo" : syncText[sync]} · Cloud and Astra unavailable</p>;
-  }
-  return (
-    <dl className="mt-5 grid gap-3 border-t border-[var(--c-line)] pt-4 text-sm sm:grid-cols-3">
-      <div><dt className="text-[var(--c-dim)]">Last successful sync</dt>
-        <dd>{last ? format(last, "d MMM, h:mm a") : "None this session"}</dd></div>
-      <div><dt className="text-[var(--c-dim)]">Pending task changes</dt>
-        <dd>{pending} · {syncText[sync]}</dd></div>
-      <div>
-        <dt><Link href="/settings/astra" className="text-[var(--c-accent)] underline underline-offset-4">Astra’s last read</Link></dt>
-        <dd>{sync === "synced" ? <ReaderStatus now={now.getTime()} /> : "Unavailable"}</dd>
-      </div>
-    </dl>
-  );
-}
+import { useProdStore, type Task } from "@/store/use-prod-store";
 
 function FocusControl({ next }: { next: Task | null }) {
   const timer = useProdStore((state) => state.timer);
@@ -160,8 +103,6 @@ export default function DailyFocus({ tasks, now, sessions, showDone }: {
           </p>}
         </div>
       </div>
-      <SyncDetails now={now} />
-      <VersionCheck />
     </section>
   );
 }
