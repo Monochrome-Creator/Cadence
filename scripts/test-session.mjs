@@ -77,6 +77,15 @@ try {
     const req = route.request(),
       url = new URL(req.url()),
       path = url.pathname;
+    // When sign-out releases the workspace, the fallback link can briefly mount
+    // before the hard redirect. Do not race it with a second login request.
+    if (
+      logout &&
+      url.origin === origin &&
+      path === "/login" &&
+      url.searchParams.get("next") === "/inbox"
+    )
+      errors.push("Unnecessary login prefetch during logout");
     if (url.origin === origin && path === "/version.json") {
       checks++;
       if (marker === "current") return route.continue();
@@ -135,54 +144,91 @@ try {
   page.setDefaultTimeout(7000);
   page.on("pageerror", (err) => errors.push(err.message));
   const button = (name) => page.getByRole("button", { name, exact: true });
+  const gear = page.getByRole("button", { name: /^Settings/ });
+  const panel = page.getByRole("region", { name: "Settings", exact: true });
   const menu = async () => {
-    await page.getByRole("button", { name: /Open sync menu/ }).click();
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await gear.click();
+    await panel.getByRole("button", { name: "Sign out" }).click();
   };
   await page.goto(origin + "/login", { waitUntil: "networkidle" });
   await page.locator("#email").fill(user.email);
   await page.locator("#password").fill("SyntheticPass123!");
   await button("Sign in").click();
-  await page.getByRole("region", { name: "Daily plan" }).waitFor();
-  await page.getByText("No recorded read", { exact: true }).first().waitFor();
-  assert(readerChecks > 0);
   const card = page.getByRole("region", { name: "Daily plan" });
-  const version = card.locator("[data-version]");
-  const homeCheck = card.getByRole("button", { name: "Check for updates" });
+  await card.waitFor();
+  await page.getByRole("button", { name: /Connection: Synced/ }).waitFor();
+  await page.waitForLoadState("networkidle");
+  const screenshot = async (name) =>
+    page.screenshot({
+      path: join(tmpdir(), "cadence-" + name + (mobile ? "-phone.png" : "-desktop.png")),
+    });
+  assert.equal(readerChecks, 0, "Home must not fetch Astra status");
+  assert.equal(await page.locator("[data-version]").count(), 0);
+  assert.doesNotMatch(
+    await card.innerText(),
+    /Last successful sync|Pending task changes|Astra|Check for updates|Cloud/,
+  );
+  await screenshot("clean-home");
+  await gear.click();
+  await panel.getByText("No recorded read", { exact: true }).waitFor();
+  assert(readerChecks > 0);
+  assert.equal(
+    await panel.getByRole("link", { name: "Astra’s last read" }).getAttribute("href"),
+    "/settings/astra",
+  );
+  await panel.getByText("Last successful sync", { exact: true }).waitFor();
+  assert.match(await panel.locator("dd").first().innerText(), /\d+:\d\d/);
+  const pending = panel.locator("dl > div").filter({ hasText: "Pending task changes" }).locator("dd");
+  assert.equal(await pending.innerText(), "0");
+  const version = panel.locator("[data-version]");
+  const check = panel.getByRole("button", { name: "Check for updates" });
   const latest = version.getByText(/Up to date · Checked/);
   await latest.waitFor();
   assert.equal(await version.getAttribute("data-version"), installedVersion);
   assert.equal(await version.getByText("Cadence v" + installedVersion).count(), 1);
+  await screenshot("settings");
+  if (mobile) {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    const bounds = await panel.boundingBox();
+    assert(bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.y + bounds.height <= 568);
+    assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await screenshot("settings-small");
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+  await check.focus();
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  assert(await gear.evaluate((el) => el === document.activeElement));
+  await gear.press("Enter");
+  await panel.waitFor();
   const before = checks;
-  await Promise.all([page.waitForResponse(origin + "/version.json"), homeCheck.click()]);
+  await Promise.all([page.waitForResponse(origin + "/version.json"), check.click()]);
   await latest.waitFor();
   assert.equal(checks, before + 1);
   for (const error of ["fail", "invalid"]) {
     marker = error;
-    await homeCheck.click();
+    await check.click();
     await version.getByText(/Couldn’t check/).waitFor();
     assert.equal(await latest.count(), 0);
     marker = "current";
-    await homeCheck.click();
+    await check.click();
     await latest.waitFor();
   }
-  await page.getByRole("button", { name: /Open sync menu/ }).click();
-  const panel = page.getByRole("menu");
-  const menuCheck = panel.getByRole("menuitem", { name: "Check for updates" });
-  await panel.getByText(/Up to date/).waitFor();
-  assert.equal(await panel.locator("[data-version]").getAttribute("data-version"), installedVersion);
-  await page.screenshot({
-    path: join(tmpdir(), mobile ? "cadence-version-menu-phone.png" : "cadence-version-menu-desktop.png"),
-  });
   marker = "new";
-  await menuCheck.click();
+  await check.click();
   await panel.getByText(/Version 9\.8\.7 available/).waitFor();
   await button("Later").click();
+  await panel.waitFor({ state: "hidden" });
+  await gear.click();
   await version.getByText(/Check again to update/).waitFor();
-  await homeCheck.click();
+  await check.click();
   await button("Update now").waitFor();
   await button("Later").click();
-  console.log("PASS Home and sync menu, fresh check, failure, invalid marker, recovery and Later");
+  console.log(
+    "PASS clean Home, lazy reader, Settings, Escape and reopen, fresh check, failure, invalid marker, recovery and Later",
+  );
   await page.waitForLoadState("networkidle");
   await page.goto(origin + "/board");
   await button("Send to Today").first().click();
@@ -205,8 +251,18 @@ try {
   rejectSave = true;
   const input = page.getByPlaceholder("What's on your mind?");
   await input.fill("Do not lose me");
+  await gear.click();
+  await panel.waitFor();
+  await page.getByRole("button", { name: /Close settings/ }).click();
+  assert.equal(await input.inputValue(), "Do not lose me");
   await input.press("Enter");
   await page.getByRole("button", { name: /Connection: Sync error/ }).waitFor();
+  const previousReads = readerChecks;
+  await gear.click();
+  await panel.getByText("Unavailable", { exact: true }).waitFor();
+  assert.equal(await pending.innerText(), "1");
+  assert.equal(readerChecks, previousReads);
+  await page.getByRole("button", { name: /Close settings/ }).click();
   await button("Update now").click();
   await page.getByText("Sync pending task changes first.").waitFor();
   assert.equal(logout, 0);
@@ -236,6 +292,8 @@ try {
   await page.waitForURL(origin + "/login");
   await page.waitForLoadState("networkidle");
   assert.equal(logout, 2);
+  assert.equal(await gear.count(), 0);
+  assert.equal(await panel.count(), 0);
   assert(!(await page.evaluate(() => JSON.stringify(localStorage).includes("Do not lose me"))));
   assert.deepEqual(errors, []);
   console.log("PASS logout rejection, retry, private cache cleared");

@@ -32,6 +32,7 @@ export function WorkspaceSession({ children }: { children: ReactNode }) {
           </p>
           <Link
             className="inline-block rounded-xl bg-[#914b3c] px-5 py-3 text-white"
+            prefetch={false}
             href={"/login?next=" + encodeURIComponent(pathname)}
           >
             Sign in
