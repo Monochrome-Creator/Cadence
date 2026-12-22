@@ -1,5 +1,7 @@
 "use client";
 
+import { deadlineIso, formatDeadline, RECURRENCE_LABELS } from "@/lib/deadline";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -9,7 +11,6 @@ import {
   endOfWeek,
   format,
   isSameMonth,
-  isValid,
   parseISO,
   startOfMonth,
   startOfWeek,
@@ -42,7 +43,6 @@ import {
   countActiveTodayTasks,
   todayKey,
   MAX_TODAY_TASKS,
-  type Recurrence,
   type Subtask,
   type Task,
   type TaskPriority,
@@ -58,30 +58,9 @@ const PRIORITY_PILL: Record<TaskPriority, string> = {
   Low: "bg-[var(--c-beige-2)] text-[var(--c-dim)]",
 };
 
-const RECURRENCE_LABELS: Record<Recurrence, string> = {
-  none: "No repeat",
-  daily: "Daily",
-  weekly: "Weekly",
-  monthly: "Monthly",
-  quarterly: "Quarterly",
-};
-
-/** Pull the YYYY-MM-DD portion out of a stored deadline (or "" if unset). */
-function taskDeadlineIso(deadline: string): string {
-  const match = deadline.match(/\d{4}-\d{2}-\d{2}/);
-  if (!match || !isValid(parseISO(match[0]))) return "";
-  return match[0];
-}
-
-/** Render the stored deadline as "29 May" (or "" when unset/invalid). */
-function formatDeadline(deadline: string): string {
-  const iso = taskDeadlineIso(deadline);
-  return iso ? format(parseISO(iso), "dd MMM") : "";
-}
-
 /** Reason label so the plan reads like an assistant's suggestion, not a verdict. */
 function planReason(task: Task, today: string): string {
-  const iso = taskDeadlineIso(task.deadline);
+  const iso = deadlineIso(task.deadline);
   if (iso && iso < today) return "Overdue";
   if (iso && iso === today) return "Due today";
   if (task.recurrence !== "none") return RECURRENCE_LABELS[task.recurrence];
@@ -165,7 +144,7 @@ function PlanCard({
   onRemove: (id: string) => void;
 }) {
   const done = task.status === "Done";
-  const deadline = formatDeadline(task.deadline);
+  const deadline = formatDeadline(task.deadline, "dd MMM");
   const reason = planReason(task, today);
   const subtasks = task.subtasks ?? [];
   const hasSteps = subtasks.length > 0;
@@ -387,10 +366,10 @@ function FocusPicker({ tasks, today }: { tasks: Task[]; today: string }) {
                 </p>
               ) : (
                 filtered.map((task) => {
-                  const iso = taskDeadlineIso(task.deadline);
+                  const iso = deadlineIso(task.deadline);
                   const overdue = !!iso && iso < today;
                   const dueToday = !!iso && iso === today;
-                  const deadlineLabel = formatDeadline(task.deadline);
+                  const deadlineLabel = formatDeadline(task.deadline, "dd MMM");
                   const total = task.subtasks.length;
                   const stepsDone = task.subtasks.filter(
                     (s) => s.status === "done" || s.status === "cancelled"
@@ -499,7 +478,7 @@ function SuggestionRow({
   onAdd: (id: string) => void;
 }) {
   const reason = planReason(task, today);
-  const deadline = formatDeadline(task.deadline);
+  const deadline = formatDeadline(task.deadline, "dd MMM");
 
   return (
     <div className="flex items-center gap-3 rounded-xl border border-[var(--c-line)] bg-[var(--c-panel)] p-3">
@@ -658,7 +637,7 @@ function PlanningCalendar({ tasks, today }: { tasks: Task[]; today: string }) {
   const byDay = useMemo(() => {
     const map = new Map<string, Task[]>();
     for (const t of tasks) {
-      const iso = taskDeadlineIso(t.deadline);
+      const iso = deadlineIso(t.deadline);
       if (!iso) continue;
       const list = map.get(iso);
       if (list) list.push(t);
@@ -682,7 +661,7 @@ function PlanningCalendar({ tasks, today }: { tasks: Task[]; today: string }) {
         (t) =>
           t.status !== "Done" &&
           t.status !== "Inbox" &&
-          taskDeadlineIso(t.deadline) !== selected
+          deadlineIso(t.deadline) !== selected
       )
       .sort((a, b) => a.order - b.order);
   }, [tasks, selected]);

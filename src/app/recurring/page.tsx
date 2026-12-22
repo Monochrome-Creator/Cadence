@@ -1,31 +1,15 @@
 "use client";
 
+import { formatDeadline, RECURRENCE_LABELS } from "@/lib/deadline";
+
 import Link from "next/link";
-import { format, isValid, parseISO } from "date-fns";
 import { ArrowRight, CalendarDays, Repeat, X } from "lucide-react";
 
 import {
   useProdStore,
-  type Recurrence,
   type Task,
 } from "@/store/use-prod-store";
 import { cn } from "@/lib/utils";
-
-/** Human labels for each recurrence interval. */
-const RECURRENCE_LABELS: Record<Recurrence, string> = {
-  none: "No repeat",
-  daily: "Daily",
-  weekly: "Weekly",
-  monthly: "Monthly",
-  quarterly: "Quarterly",
-};
-
-/** Render the stored deadline as "29 May 2026" (or "" when unset/invalid). */
-function formatDeadline(deadline: string): string {
-  const match = deadline.match(/\d{4}-\d{2}-\d{2}/);
-  if (!match || !isValid(parseISO(match[0]))) return "";
-  return format(parseISO(match[0]), "dd MMM yyyy");
-}
 
 function ScheduleRow({
   task,

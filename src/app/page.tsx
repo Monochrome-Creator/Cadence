@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDeadline, RECURRENCE_LABELS } from "@/lib/deadline";
+
 import {
   useCallback,
   useEffect,
@@ -47,7 +49,6 @@ import {
   type Goal,
   type HistoryStats,
   type LifePillar,
-  type Recurrence,
   type Task,
   type TaskPriority,
   type TaskStatus,
@@ -87,15 +88,6 @@ const PRIORITY_RANK: Record<TaskPriority, number> = {
 
 /** How many of the most important tasks the dashboard surfaces at once. */
 const FOCUS_LIMIT = 5;
-
-/** Human labels for the recurrence interval, mirrored from the board. */
-const RECURRENCE_LABELS: Record<Recurrence, string> = {
-  none: "No repeat",
-  daily: "Daily",
-  weekly: "Weekly",
-  monthly: "Monthly",
-  quarterly: "Quarterly",
-};
 
 /** Tasks due within this many days (overdue included) raise a deadline alert. */
 const DEADLINE_ALERT_DAYS = 7;
@@ -169,12 +161,6 @@ function greetingFor(hour: number): Greeting {
 /* -------------------------------------------------------------------------- */
 /*                                  Helpers                                   */
 /* -------------------------------------------------------------------------- */
-
-function formatDeadline(deadline: string): string {
-  const match = deadline.match(/\d{4}-\d{2}-\d{2}/);
-  if (!match || !isValid(parseISO(match[0]))) return "";
-  return format(parseISO(match[0]), "dd MMM yyyy");
-}
 
 function fmtFocus(min: number): string {
   const h = Math.floor(min / 60);

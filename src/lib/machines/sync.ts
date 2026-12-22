@@ -35,6 +35,7 @@ export type SyncEvent =
   | { type: "started"; by: "sync" | "background" }
   | { type: "settled"; by: "sync" | "background"; outcome: SyncOutcome }
   | { type: "reviewNeeded"; pending: PendingSync }
+  | { type: "reviewChanged"; pending: PendingSync }
   | { type: "saveStarted" }
   | { type: "saveFailed"; outcome: SyncFailure; pending: PendingSync }
   | { type: "reviewResolved" };
@@ -94,6 +95,11 @@ export function transition(state: SyncState, event: SyncEvent): SyncState {
 
     case "reviewNeeded":
       return isSyncRunning(state)
+        ? { status: "needsReview", pending: event.pending, saving: false, failure: null }
+        : state;
+
+    case "reviewChanged":
+      return state.status === "needsReview"
         ? { status: "needsReview", pending: event.pending, saving: false, failure: null }
         : state;
 

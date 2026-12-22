@@ -20,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useProdStore, type Task } from "@/store/use-prod-store";
 import { getSupabaseClient, isSupabaseConfigured } from "@/utils/supabase/client";
+import { deadlineIso } from "@/lib/deadline";
 import { TimerWidget } from "@/components/timer-widget";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -80,7 +81,7 @@ function countUrgentTasks(tasks: Task[]): number {
   const today = todayISO();
   return tasks.reduce((count, task) => {
     if (task.status === "Done" || task.status === "Inbox") return count;
-    const iso = task.deadline?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    const iso = deadlineIso(task.deadline);
     return iso && iso <= today ? count + 1 : count;
   }, 0);
 }
