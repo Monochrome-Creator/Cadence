@@ -440,3 +440,60 @@ test("all seven-day point patterns agree with streaks and preserve the session c
     );
   }
 });
+
+test("reopening or unfiling with five active choices keeps the five until a valid swap", () => {
+  for (const status of ["Done", "Inbox"]) {
+    for (let slots = 0; slots <= 5; slots++) {
+      const rows = Array.from({ length: slots }, (_, i) => task(i, { isToday: true }));
+      store.setState({ tasks: [...rows, task(10, { isToday: true, status })], swapRequests: [] });
+      read().updateTask("10", { status: "Working on it" });
+      assert.equal(countActiveTodayTasks(read().tasks), Math.min(slots + 1, 5));
+      assert.deepEqual(read().swapRequests, slots === 5 ? ["10"] : []);
+      if (slots !== 5) continue;
+      const unchanged = read().tasks;
+      read().resolveTodaySwap("10", "stale");
+      assert.equal(unchanged, read().tasks);
+      read().resolveTodaySwap("10");
+      assert.equal(unchanged, read().tasks);
+      assert.equal(read().sendTaskToToday("10"), false);
+      read().resolveTodaySwap("10", "3");
+      assert.deepEqual(
+        read()
+          .tasks.filter((t) => t.isToday)
+          .map((t) => t.id),
+        ["0", "1", "2", "4", "10"],
+      );
+      assert.deepEqual(read().swapRequests, []);
+      assert(read().unsyncedTaskIds.includes("10") && read().unsyncedTaskIds.includes("3"));
+      read().resolveTodaySwap("10", "2");
+      assert.equal(countActiveTodayTasks(read().tasks), 5);
+    }
+  }
+});
+test("batched recurring rollovers, new tasks and stale swap choices respect capacity", () => {
+  for (let n = 0; n <= 5; n++) {
+    const fixed = Array.from({ length: n }, (_, i) => task(i, { isToday: true }));
+    const repeating = Array.from({ length: 7 }, (_, i) =>
+      task(20 + i, {
+        status: "Done",
+        recurrence: "daily",
+        isToday: true,
+        lastCompletedPeriod: "2000-01-01",
+      }),
+    );
+    store.setState({ tasks: [...repeating, ...fixed], swapRequests: [] });
+    read().refreshRecurringTasks();
+    read().refreshRecurringTasks();
+    assert.equal(countActiveTodayTasks(read().tasks), 5);
+    assert.equal(read().swapRequests.length, n + 2);
+    assert(fixed.every((t) => read().tasks.includes(t)));
+    read().addTask({ ...task(40), isToday: true });
+    assert.equal(countActiveTodayTasks(read().tasks), 5);
+    const id = read().swapRequests[0];
+    const outgoing = read().tasks.find((t) => t.isToday).id;
+    read().completeTask(outgoing);
+    read().resolveTodaySwap(id, "20");
+    assert.equal(countActiveTodayTasks(read().tasks), 5);
+    assert.equal(read().tasks.find((t) => t.id === id).isToday, true);
+  }
+});

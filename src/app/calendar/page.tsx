@@ -297,7 +297,8 @@ function FocusPicker({ tasks, today }: { tasks: Task[]; today: string }) {
     setExpanded(new Set());
   };
   const handlePick = (id: string) => {
-    if (sendTaskToToday(id)) closeMenu();
+    sendTaskToToday(id);
+    closeMenu();
   };
   const toggleExpand = (id: string) =>
     setExpanded((prev) => {
@@ -322,17 +323,17 @@ function FocusPicker({ tasks, today }: { tasks: Task[]; today: string }) {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        disabled={focusFull || eligible.length === 0}
+        disabled={eligible.length === 0}
         title={
           focusFull
-            ? `Today's focus is full (max ${MAX_TODAY_TASKS})`
+            ? "Swap with a task in Today"
             : eligible.length === 0
               ? "No tasks available to add"
               : "Pick any task to add to today's focus"
         }
         className={cn(
           "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors",
-          focusFull || eligible.length === 0
+          eligible.length === 0
             ? "cursor-not-allowed border border-[var(--c-line)] bg-[var(--c-beige-2)] text-[var(--c-faint)]"
             : "border border-[var(--c-line)] bg-[var(--c-panel)] text-[var(--c-ink-2)] hover:border-[#e4c4a8] hover:text-[#a35d4d]"
         )}
@@ -519,21 +520,20 @@ function SuggestionRow({
       <button
         type="button"
         onClick={() => onAdd(task.id)}
-        disabled={focusFull}
         title={
           focusFull
-            ? `Today's focus is full (max ${MAX_TODAY_TASKS})`
+            ? "Swap with a task in Today"
             : "Add to today's focus"
         }
         className={cn(
           "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors",
           focusFull
-            ? "cursor-not-allowed bg-[var(--c-beige-2)] text-[var(--c-faint)]"
+            ? "bg-[var(--c-beige-2)] text-[var(--c-ink-2)]"
             : "bg-[#a35d4d] text-white hover:bg-[#925040]"
         )}
       >
         <Plus className="size-3.5" />
-        Add
+        {focusFull ? "Swap" : "Add"}
       </button>
     </div>
   );
@@ -553,7 +553,6 @@ function SuggestionCard({
 }) {
   const sendTaskToToday = useProdStore((s) => s.sendTaskToToday);
   const [offset, setOffset] = useState(0);
-  const [full, setFull] = useState(false);
 
   const candidates = useMemo(
     () => suggestFocusCandidates(tasks, today),
@@ -573,11 +572,7 @@ function SuggestionCard({
           (_, i) => candidates[(offset + i) % candidates.length]
         );
 
-  const handleAdd = (id: string) => {
-    const ok = sendTaskToToday(id);
-    if (!ok) setFull(true);
-    else setFull(false);
-  };
+  const handleAdd = (id: string) => sendTaskToToday(id);
 
   return (
     <section className="rounded-2xl border border-[#ecd9c8] bg-gradient-to-br from-[#fbf1e7] to-[var(--c-panel)] p-4 shadow-[0_1px_4px_rgba(74,64,54,0.05)]">
@@ -611,10 +606,9 @@ function SuggestionCard({
         ))}
       </div>
 
-      {(focusFull || full) && (
+      {focusFull && (
         <p className="mt-2.5 text-[12.5px] text-[#9b3b3b]">
-          Today&rsquo;s focus is full ({MAX_TODAY_TASKS} max). Clear one before
-          adding more.
+          Today has {MAX_TODAY_TASKS} active tasks. Choose Swap to change one.
         </p>
       )}
     </section>

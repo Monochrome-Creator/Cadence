@@ -78,7 +78,6 @@ import {
   type TaskPriority,
   type TaskStatus,
 } from "@/store/use-prod-store";
-import { useToastStore } from "@/store/use-toast";
 import { PILLAR_THEME } from "@/lib/life-pillars";
 import { cn } from "@/lib/utils";
 import {
@@ -1162,7 +1161,6 @@ const SortableTaskCard = memo(function SortableTaskCard({
   const setActiveTask = useProdStore((state) => state.setActiveTask);
   const sendTaskToToday = useProdStore((state) => state.sendTaskToToday);
   const returnTaskToInbox = useProdStore((state) => state.returnTaskToInbox);
-  const showToast = useToastStore((state) => state.showToast);
   const goals = useProdStore((state) => state.goals);
 
   // A task with no micro-tasks owns an editable manual percentage; once it has
@@ -1199,18 +1197,7 @@ const SortableTaskCard = memo(function SortableTaskCard({
 
   const handleToggleComplete = () => handleStatusChange(isDone ? "Working on it" : "Done");
 
-  // GTD "Send to Today": promote onto the Dashboard's Daily Action list. The
-  // store enforces the 5-task cap and returns false (without mutating) when it's
-  // full — surface that as the high-visibility red capacity toast.
-  const handleSendToToday = () => {
-    if (!sendTaskToToday(task.id)) {
-      showToast({
-        variant: "error",
-        message:
-          "Capacity reached: Your brain can only handle 5 non-negotiable tasks per day. Finish one first.",
-      });
-    }
-  };
+  const handleSendToToday = () => sendTaskToToday(task.id);
 
   const [panel, dispatch] = useReducer(details.transition, details.initial);
   const expanded = panel.status === "open";

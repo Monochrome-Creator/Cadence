@@ -6,6 +6,7 @@
 /** Highest priority first. */
 export const PROMPT_ORDER = [
   "syncReview",
+  "todaySwap",
   "missedPlan",
   "overdueReview",
   "deadlineReminder",

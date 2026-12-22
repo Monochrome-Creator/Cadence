@@ -441,7 +441,7 @@ export async function casUpdate(
  * Mirrors the app's sendTaskToToday cap: at most MAX_TODAY_TASKS active
  * (not Done, not Inbox) tasks may be flagged is_today at once.
  */
-export async function assertTodayCapacity(ctx: ApiContext, taskId: string) {
+export async function hasTodayCapacity(ctx: ApiContext, taskId: string) {
   const { count, error } = await ctx.db
     .from("tasks")
     .select("id", { count: "exact", head: true })
@@ -450,11 +450,8 @@ export async function assertTodayCapacity(ctx: ApiContext, taskId: string) {
     .not("status", "in", `(${NOT_ACTIVE_TODAY.join(",")})`)
     .neq("id", taskId);
   if (error) throw new ApiError(500, "internal", "Database read failed");
-  if ((count ?? 0) >= MAX_TODAY_TASKS) {
-    throw validation(`Today already has ${MAX_TODAY_TASKS} active tasks (the app's cap)`, {
-      max_today_tasks: MAX_TODAY_TASKS,
-    });
-  }
+  if (count === null) throw new ApiError(500, "internal", "Missing task count");
+  return count < MAX_TODAY_TASKS;
 }
 
 /**

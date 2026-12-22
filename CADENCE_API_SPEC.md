@@ -79,7 +79,7 @@ Still EXCLUDED: recurrence changes, goal deletion, moving subtasks between tasks
 
 **Goals.** Stored on the user row as one list, so `updated_at` versions the whole list — editing goal A makes a write based on the old version of goal B 409 (safe; re-read and retry). `target_date: YYYY-MM-DD | null`, `status: active | done`. Linking a task to a goal is `PATCH /api/tasks/:id { goal_id }`.
 
-**Daily plan.** The Dashboard's main list is the `is_today` flag on tasks (`PATCH /api/tasks/:id { is_today: true }`), capped at 5 active (not Done/Inbox) tasks like the app → 400 past the cap. `manual_task_ids` is the hand-picked Focus list for `date`; send the user's local date (Singapore). Moving to a new date replays the app's day rollover (yesterday's unfinished picks become the `review`); a date before the current plan's date → 400.
+**Daily plan.** The Dashboard's main list is the `is_today` flag on tasks (`PATCH /api/tasks/:id { is_today: true }`), capped at 5 active (not Done/Inbox) tasks like the app → 400 past the cap. A status-only change that reactivates a previously flagged task while full leaves it in Workspace with is_today false. The five active choices keep their places. `manual_task_ids` is the hand-picked Focus list for `date`; send the user's local date (Singapore). Moving to a new date replays the app's day rollover (yesterday's unfinished picks become the `review`); a date before the current plan's date → 400.
 
 **Categories.** Full ordered list replace. Tasks are not modified: a task whose category is dropped still shows as its own column. To rename a category, PATCH the tasks' `category` and PUT the new list.
 

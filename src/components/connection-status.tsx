@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useSignOut } from "@/components/workspace-session";
 import { LogOut, RefreshCw } from "lucide-react";
 
 import type { SyncStatus } from "@/lib/machines/sync";
 import { useProdStore } from "@/store/use-prod-store";
-import { getSupabaseClient } from "@/utils/supabase/client";
 
 /**
  * Cloud-connection indicator pinned to the top-right corner.
@@ -47,8 +46,8 @@ export function ConnectionStatus() {
     state.sync.status === "error" ? state.sync.message : null
   );
   const forceSync = useProdStore((state) => state.forceSync);
-  const clearLocalData = useProdStore((state) => state.clearLocalData);
-  const router = useRouter();
+  const signOut = useSignOut();
+  const owner = useProdStore((s) => s.accountId);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -74,16 +73,7 @@ export function ConnectionStatus() {
     void forceSync();
   };
 
-  const signOut = async () => {
-    setOpen(false);
-    const supabase = getSupabaseClient();
-    if (supabase) await supabase.auth.signOut();
-    // Wipe the on-device cache on explicit sign-out so no account data lingers
-    // on a shared device (and no stale unsynced outbox carries into a re-link).
-    clearLocalData();
-    router.replace("/login");
-    router.refresh();
-  };
+  if (!owner) return null;
 
   return (
     <div
@@ -136,11 +126,11 @@ export function ConnectionStatus() {
           <button
             type="button"
             role="menuitem"
-            onClick={() => void signOut()}
+            onClick={() => { setOpen(false); signOut(); }}
             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#9b3b3b] transition-colors hover:bg-[#f6e0e0]"
           >
             <LogOut className="size-3.5 shrink-0" />
-            Sign out &amp; re-link
+            Sign out
           </button>
         </div>
       )}

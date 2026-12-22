@@ -14,6 +14,8 @@ import { PwaInstallPrompt } from "@/components/pwa-install-prompt";
 import { QuickAddModal } from "@/components/quick-add-modal";
 import { SyncReviewModal } from "@/components/sync-review-modal";
 import { TimerClock } from "@/components/timer-clock";
+import { WorkspaceSession } from "@/components/workspace-session";
+import { TodaySwap } from "@/components/task-decisions";
 import { Toaster } from "@/components/toaster";
 
 const geistSans = Geist({
@@ -72,11 +74,13 @@ export default function RootLayout({
       </head>
       <body className="flex min-h-full overflow-x-clip bg-[var(--c-cream)] p-2 text-[var(--c-ink)] md:p-3">
         <CloudSyncProvider />
+        <WorkspaceSession>
         <DemoBanner />
         <DailyPlanManager />
         <OverdueReviewModal />
         <OverloadGuard />
         <SyncReviewModal />
+        <TodaySwap />
         <NotificationManager />
         <TimerClock />
         <ConnectionStatus />
@@ -88,6 +92,7 @@ export default function RootLayout({
           {children}
         </main>
         <MobileNav />
+        </WorkspaceSession>
         <Toaster />
       </body>
     </html>

@@ -10,6 +10,7 @@ import * as timer from "./timer.ts";
 test("every prompt transition presents exactly the highest-priority requester", () => {
   const order = [
     "syncReview",
+    "todaySwap",
     "missedPlan",
     "overdueReview",
     "deadlineReminder",

@@ -60,6 +60,7 @@ import {
 import {
   MAX_TODAY_TASKS,
   completeTask as asCompleted,
+  activeToday,
   countActiveToday,
   isDueToReopen,
 } from "@/lib/task-lifecycle";
@@ -87,6 +88,9 @@ export const IS_DEMO =
   window.localStorage.getItem(DEMO_FLAG_KEY) === "1";
 
 const cloudEnabled = isSupabaseConfigured && !IS_DEMO;
+const LOCKED = "cadence:locked";
+const LEGACY = "cadence-store";
+const scopedStorage = cloudEnabled && typeof window !== "undefined";
 
 export function enterDemo(): void {
   if (typeof window === "undefined") return;
@@ -737,6 +741,7 @@ export const TIMER_MODE_LABELS: Record<TimerMode, string> = {
 /* -------------------------------------------------------------------------- */
 
 interface ProdState {
+  accountId: string | null;
   // Board
   tasks: Task[];
   /** Managed, ordered list of board categories (columns). Persists empty ones. */
@@ -845,6 +850,8 @@ interface ProdState {
    * surface the "capacity reached" toast. Returns true once promoted.
    */
   sendTaskToToday: (id: string) => boolean;
+  swapRequests: string[];
+  resolveTodaySwap: (incomingId: string, outgoingId?: string) => void;
   /**
    * Push an overdue task's deadline to a new date and bump its postpone count —
    * the counter the overdue review uses to escalate after repeated slips.
@@ -1407,7 +1414,7 @@ function queueTaskPush(getState: () => ProdState, taskIds: string[]): void {
   // Track the edit in the durable outbox first so it survives a reload/idle
   // even if the debounced push below never lands (offline/expired token).
   markUnsynced(taskIds);
-  if (getState().sync.status === "needsReview") return;
+  if (getState().sync.status === "needsReview" || (scopedStorage && !getState().accountId)) return;
   for (const id of taskIds) pendingTaskIds.add(id);
   if (pushTimer) clearTimeout(pushTimer);
   pushTimer = setTimeout(() => {
@@ -1452,6 +1459,7 @@ async function runSync({ initial }: { initial: boolean }): Promise<void> {
   const set = useProdStore.setState;
   // Offline changes are waiting for a decision: pulling now could adopt the cloud
   // copy underneath the open review.
+  if (scopedStorage && !get().accountId) return;
   if (get().sync.status === "needsReview" || isSyncRunning(get().sync)) return;
   const wasSignedOut = get().sync.status === "signedOut";
   sendSync({ type: "started", by: "sync" });
@@ -1464,6 +1472,10 @@ async function runSync({ initial }: { initial: boolean }): Promise<void> {
       // "Reconnect" button recover instead of reusing the dead token.
       const hasSession = await refreshSession();
       if (generation !== syncGeneration) return;
+      if (!hasSession && scopedStorage && !wasSignedOut) {
+        settle(OFFLINE);
+        return;
+      }
       if (!hasSession && wasSignedOut) {
         // Still nobody signed in: say so, rather than calling it "Offline".
         sendSync({ type: "signedOut" });
@@ -1508,7 +1520,8 @@ async function runSync({ initial }: { initial: boolean }): Promise<void> {
       settle(OFFLINE);
       return;
     }
-    if (cloudTasks.length > 0) {
+    if (initial && scopedStorage) recoverLegacyCache(cloudTasks);
+    if (cloudTasks.length > 0 || get().unsyncedTaskIds.length || get().unsyncedDeletedIds.length) {
       // Guard unsynced local edits: if the durable outbox holds changes the
       // cloud copy would clobber, pause and surface the sync-review modal
       // instead of silently overwriting the user's offline work.
@@ -1656,13 +1669,13 @@ function taskStorage() {
   return {
     ...storage,
     setItem(name: string, value: { state: Partial<ProdState>; version?: number }) {
-      if (shallow(previous, value.state)) return;
+      if (name === LOCKED || shallow(previous, value.state)) return;
       storage.setItem(name, value);
       previous = value.state;
     },
     removeItem(name: string) {
       previous = undefined;
-      storage.removeItem(name);
+      if (name !== LOCKED) storage.removeItem(name);
     },
   };
 }
@@ -1670,7 +1683,9 @@ function taskStorage() {
 export const useProdStore = create<ProdState>()(
   persist(
     (set, get) => ({
-  tasks: initialTasks,
+  accountId: null,
+  tasks: scopedStorage ? [] : initialTasks,
+  swapRequests: [],
   categories: initialCategories,
   goals: [],
   themes: [],
@@ -1701,6 +1716,7 @@ export const useProdStore = create<ProdState>()(
   prompts: initialPrompts,
 
   addTask: (task) => {
+    const full = activeToday(task) && countActiveToday(get().tasks) >= MAX_TODAY_TASKS;
     const newId = `task-${crypto.randomUUID()}`;
     set((state) => {
       const maxOrder = state.tasks.reduce(
@@ -1713,6 +1729,7 @@ export const useProdStore = create<ProdState>()(
           {
             ...task,
             id: newId,
+            ...(full ? { isToday: false } : {}),
             order: maxOrder + 1,
             category: task.category ?? "General",
             subcategory: task.subcategory ?? "",
@@ -1722,16 +1739,21 @@ export const useProdStore = create<ProdState>()(
         ],
       };
     });
+    if (full) get().sendTaskToToday(newId);
     queueTaskPush(get, [newId]);
   },
   updateTask: (id, updates) => {
     const existing = get().tasks.find((task) => task.id === id);
     if (!existing) return;
     const next = { ...existing, ...updates };
+    const overflow = activeToday(next) && !activeToday(existing) &&
+      countActiveToday(get().tasks) >= MAX_TODAY_TASKS;
+    if (overflow) next.isToday = false;
     const becameDone = next.status === "Done" && existing.status !== "Done";
     const updated = becameDone ? asCompleted(next, new Date()) : next;
     set((state) => ({
       tasks: state.tasks.map((task) => task.id === id ? updated : task),
+      ...(overflow ? { swapRequests: [...new Set([...state.swapRequests, id])] } : {}),
       history: becameDone
         ? logTaskCompletion(state.history, taskPoints(next.priority), next.lifePillar)
         : state.history,
@@ -1746,9 +1768,32 @@ export const useProdStore = create<ProdState>()(
     if (!target || target.isToday) return true;
     // Enforce the capacity cap BEFORE mutating, so a blocked promotion leaves
     // state untouched and the caller can show the "capacity reached" toast.
-    if (countActiveToday(tasks) >= MAX_TODAY_TASKS) return false;
+    if (target.status === "Inbox" || target.status === "Done") return true;
+    if (countActiveToday(tasks) >= MAX_TODAY_TASKS) {
+      set((s) => ({ swapRequests: [...new Set([...s.swapRequests, id])] }));
+      return false;
+    }
     get().updateTask(id, { isToday: true });
     return true;
+  },
+  resolveTodaySwap: (incomingId, outgoingId) => {
+    const { tasks, swapRequests } = get();
+    if (!swapRequests.includes(incomingId)) return;
+    const incoming = tasks.find(t => t.id === incomingId);
+    const remaining = swapRequests.filter(id => id !== incomingId);
+    if (!outgoingId || !incoming || incoming.isToday || ["Done", "Inbox"].includes(incoming.status)) {
+      set({ swapRequests: remaining });
+      return;
+    }
+    const full = countActiveToday(tasks) >= MAX_TODAY_TASKS;
+    if (full && !tasks.some(t => t.id === outgoingId && activeToday(t))) return;
+    // Both changes share a single state update and a single cloud upsert.
+    set({
+      swapRequests: remaining,
+      tasks: tasks.map(t => t.id === incomingId ? { ...t, isToday: true }
+        : full && t.id === outgoingId ? { ...t, isToday: false } : t),
+    });
+    queueTaskPush(get, full ? [incomingId, outgoingId] : [incomingId]);
   },
   postponeTask: (id, newDeadline) => {
     const target = get().tasks.find((t) => t.id === id);
@@ -1930,15 +1975,21 @@ export const useProdStore = create<ProdState>()(
   refreshRecurringTasks: () => {
     const now = new Date();
     const reopened: string[] = [];
+    const overflow: string[] = [];
+    let slots = MAX_TODAY_TASKS - countActiveToday(get().tasks);
     set((state) => {
       const tasks = state.tasks.map((task) => {
         // One-off, not Done, or still inside the period it was completed in.
         if (!isDueToReopen(task, now)) return task;
         // The period has elapsed: reopen a fresh occurrence in place.
         reopened.push(task.id);
+        const keep = task.isToday && slots > 0;
+        if (keep) slots--;
+        else if (task.isToday) overflow.push(task.id);
         return {
           ...task,
           status: "Not Started" as TaskStatus,
+          ...(task.isToday && !keep ? { isToday: false } : {}),
           lastCompletedPeriod: undefined,
           pomodorosLogged: 0,
           progress: 0,
@@ -1952,7 +2003,9 @@ export const useProdStore = create<ProdState>()(
           })),
         };
       });
-      return reopened.length > 0 ? { tasks } : {};
+      return reopened.length > 0
+        ? { tasks, swapRequests: [...new Set([...state.swapRequests, ...overflow])] }
+        : state;
     });
     if (reopened.length > 0) queueTaskPush(get, reopened);
   },
@@ -2453,8 +2506,12 @@ export const useProdStore = create<ProdState>()(
     if (refreshChangedReview(pending)) return;
     sendSync({ type: "saveStarted" });
     try {
-      await refreshSession();
+      const hasSession = await refreshSession();
       if (generation !== syncGeneration) return;
+      if (!hasSession && scopedStorage) {
+        sendSync({type:"saveFailed",outcome:OFFLINE,pending});
+        return;
+      }
       await ensureUserRow();
       if (generation !== syncGeneration) return;
       if (refreshChangedReview(pending)) return;
@@ -2535,6 +2592,9 @@ export const useProdStore = create<ProdState>()(
     void useProdStore.persist.clearStorage();
     set({
       tasks: [],
+      swapRequests: [],
+      completions: 0,
+      prompts: initialPrompts,
       categories: [],
       goals: [],
       themes: [],
@@ -2654,7 +2714,7 @@ export const useProdStore = create<ProdState>()(
     })),
     }),
     {
-      name: IS_DEMO ? DEMO_STORAGE_KEY : "cadence-store",
+      name: IS_DEMO ? DEMO_STORAGE_KEY : scopedStorage ? LOCKED : LEGACY,
       version: 1,
       storage: taskStorage(),
       // The first client render must match the server's (seed) render, so we
@@ -2684,6 +2744,55 @@ export const useProdStore = create<ProdState>()(
     }
   )
 );
+
+/** Detach before resetting. Expired sessions retain the previous account's
+ * outbox on disk, but it cannot hydrate or flush under another identity. */
+export function bindWorkspace(accountId: string | null) {
+  const store = useProdStore;
+  if (!scopedStorage) return;
+  if (accountId !== null && accountId === store.getState().accountId) return;
+  store.persist.setOptions({ name: LOCKED });
+  store.getState().clearLocalData();
+  store.setState({
+    accountId,
+    isHydrated: !accountId,
+    localReady: true,
+    sync: accountId ? initialSync(true) : { status: "signedOut" },
+  });
+  if (accountId) {
+    store.persist.setOptions({ name: LEGACY + ":" + accountId });
+    // JSON/localStorage is synchronous. Do not await network work in auth callbacks.
+    void store.persist.rehydrate();
+  }
+}
+
+// Old installations used one unlabelled key. Only adopt a matching snapshot
+// after an account-scoped pull proves a shared, non-sample task identity.
+// Unmatched snapshots stay untouched and are never shown to another user.
+function recoverLegacyCache(cloud: Task[]) {
+  const store = useProdStore;
+  const state = store.getState();
+  if (!state.accountId || state.tasks.length || state.unsyncedDeletedIds.length) return;
+  const raw = localStorage.getItem(LEGACY);
+  if (!raw) return;
+  try {
+    const old = JSON.parse(raw);
+    const ids = new Set(cloud.map(t => t.id));
+    if (old.version !== 1 || !old.state.tasks.some((t: Task) =>
+      /^task-[a-f0-9-]{36}$/i.test(t.id) && ids.has(t.id))) return;
+    const scoped = LEGACY + ":" + state.accountId;
+    localStorage.setItem(scoped, raw);
+    void store.persist.rehydrate();
+    if (localStorage.getItem(scoped) === raw) localStorage.removeItem(LEGACY);
+  } catch {
+    // Keep the original snapshot if a device is out of space or data is invalid.
+  }
+}
+
+export function pendingTaskChanges(state: ProdState): boolean {
+  return state.sync.status === "needsReview" || !!(state.unsyncedTaskIds.length ||
+    state.unsyncedDeletedIds.length || state.unsyncedDeletedSubtaskIds.length);
+}
 
 /** Replace the live store with the demo workspace. Called once on first entry
  *  into demo mode (when the `cadence-demo` namespace is still empty). */

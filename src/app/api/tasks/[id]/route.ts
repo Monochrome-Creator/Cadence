@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import {
   ApiError,
   assertNotRecurringCompletion,
-  assertTodayCapacity,
+  hasTodayCapacity,
+  MAX_TODAY_TASKS,
   casUpdate,
   conflict,
   fetchTask,
@@ -18,6 +19,7 @@ import {
   validation,
   type TaskRow,
 } from "@/lib/tasks-api";
+import { activeToday } from "@/lib/task-lifecycle";
 import { TASK_EDITOR_FIELDS } from "@/lib/task-editor-grants";
 
 export const dynamic = "force-dynamic";
@@ -62,8 +64,19 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/tasks/[id]
     if (changes.status === "Done" && current.status !== "Done") {
       assertNotRecurringCompletion(current);
     }
-    if (changes.is_today === true && !current.is_today) {
-      await assertTodayCapacity(api, current.id);
+    const previouslyActive = activeToday({ isToday: current.is_today, status: current.status });
+    const nowActive = activeToday({
+      isToday: (changes.is_today as boolean | undefined) ?? current.is_today,
+      status: (changes.status as string | undefined) ?? current.status,
+    });
+    if (nowActive && !previouslyActive && !(await hasTodayCapacity(api, current.id))) {
+      if (changes.is_today === true) {
+        throw validation(`Today already has ${MAX_TODAY_TASKS} active tasks (the app's cap)`, {
+          max_today_tasks: MAX_TODAY_TASKS,
+        });
+      }
+      // A status-only reopen is still allowed. Leave the existing five untouched.
+      changes.is_today = false;
     }
 
     const attempted = { ...body };

@@ -10,6 +10,7 @@ import {
 } from "@/store/cloud-sync";
 import { getSupabaseClient } from "@/utils/supabase/client";
 import {
+  bindWorkspace,
   DEMO_STORAGE_KEY,
   IS_DEMO,
   seedDemoData,
@@ -65,6 +66,15 @@ export function CloudSyncProvider() {
      * timeout so a wedged lock can't hang us), then forceSync() flushes pending
      * edits and re-pulls. On failure we flip to "offline" so the dot goes red.
      */
+    let sessionVersion = 0;
+    const selectAccount = (id: string | null, email?: string) => {
+      const changed = id !== useProdStore.getState().accountId;
+      if (changed || !id) sessionVersion++;
+      setCurrentUser(id, email);
+      bindWorkspace(id);
+      return changed;
+    };
+
     const recover = () => {
       if (cancelled) return;
       if (
@@ -74,7 +84,8 @@ export function CloudSyncProvider() {
         return;
       }
       const supabase = getSupabaseClient();
-      if (!supabase) return;
+      if (!supabase || IS_DEMO) return;
+      const version = sessionVersion;
 
       void (async () => {
         try {
@@ -83,19 +94,19 @@ export function CloudSyncProvider() {
             "resume getSession",
             8_000
           );
-          if (cancelled) return;
+          if (cancelled || version !== sessionVersion) return;
           // getSession() transparently refreshes an expired token. A null
           // session here means the refresh token itself is gone/invalid — the
           // user is effectively signed out, so be honest and say so instead of
           // leaving the dot on a stale "synced".
           if (!data.session) {
-            useProdStore.getState().syncEvent({ type: "signedOut" });
+            selectAccount(null);
             return;
           }
-          setCurrentUser(data.session.user.id, data.session.user.email);
-          void useProdStore.getState().forceSync();
+          if (selectAccount(data.session.user.id, data.session.user.email)) void hydrate();
+          else void useProdStore.getState().forceSync();
         } catch {
-          if (!cancelled) {
+          if (!cancelled && version === sessionVersion) {
             useProdStore.getState().syncEvent({
               type: "settled",
               by: "background",
@@ -121,13 +132,9 @@ export function CloudSyncProvider() {
     };
 
     void (async () => {
-      // 1. Local first — instant, offline-friendly.
-      await useProdStore.persist.rehydrate();
-      if (cancelled) return;
-
-      // 2a. No Supabase configured — run hydrate immediately (it exits fast).
       if (!isSupabaseConfigured) {
-        void hydrate();
+        await useProdStore.persist.rehydrate();
+        if (!cancelled) void hydrate();
         return;
       }
 
@@ -154,9 +161,10 @@ export function CloudSyncProvider() {
       const onSession = async (
         event: "SIGNED_IN" | "INITIAL_SESSION" | "TOKEN_REFRESHED",
         userId: string,
-        email: string | undefined
+        email: string | undefined,
+        version: number
       ) => {
-        if (cancelled) return;
+        if (cancelled || version !== sessionVersion) return;
 
         if (event === "SIGNED_IN") {
           // User just logged in after the app was already open (e.g. came from
@@ -171,12 +179,16 @@ export function CloudSyncProvider() {
         if (event !== "TOKEN_REFRESHED") {
           // Session confirmed — write the users row then pull cloud data.
           await ensureUserRow(userId, email);
+          if (cancelled || version !== sessionVersion) return;
           await hydrate();
+          if (cancelled || version !== sessionVersion) return;
 
           // If the DB was cold and the first sync failed, retry once after a
           // short pause to give Postgres time to finish waking up.
           if (!cancelled && useProdStore.getState().sync.status === "offline") {
-            setTimeout(() => void useProdStore.getState().forceSync(), 6_000);
+            setTimeout(() => {
+              if (!cancelled && version === sessionVersion) void useProdStore.getState().forceSync();
+            }, 6_000);
           }
         } else if (useProdStore.getState().sync.status === "offline") {
           // A token just refreshed (e.g. auto-refresh fired on focus) after a
@@ -193,19 +205,18 @@ export function CloudSyncProvider() {
           // Cache the confirmed identity so every data op (pullTasks, pushTasks,
           // ensureUserRow) can use it without an extra network call.
           const { id, email } = session.user;
-          setCurrentUser(id, email);
+          const changed = selectAccount(id, email);
+          const version = sessionVersion;
+          if (changed) cloudWork = Promise.resolve();
           cloudWork = cloudWork
-            .then(() => onSession(event, id, email))
+            .then(() => onSession(changed ? "INITIAL_SESSION" : event, id, email, version))
             .catch((error) => console.error("[cadence] sign-in sync failed", error));
         } else if (
           event === "SIGNED_OUT" ||
           (event === "INITIAL_SESSION" && !session)
         ) {
           // Clear the cached identity so stale user data is never used.
-          setCurrentUser(null);
-          // No session — mark as hydrated so UI stops showing "Syncing".
-          useProdStore.getState().syncEvent({ type: "signedOut" });
-          useProdStore.setState({ isHydrated: true, localReady: true });
+          selectAccount(null);
         }
       });
 
