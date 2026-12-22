@@ -34,6 +34,7 @@ const {
   resolveDailyPlan,
   suggestFocusCandidates,
   computeTaskProgress,
+  computeHistoryStats,
   effectiveTaskProgress,
   clampPercent,
   MAX_TODAY_TASKS,
@@ -395,5 +396,47 @@ test("all generated task titles persist once and survive reload, even during tim
     await store.persist.rehydrate();
     assert.equal(read().tasks[0].title, title);
     assert.deepEqual(read().unsyncedTaskIds, [id]);
+  }
+});
+
+test("the last priority and pillar count exactly once per transition to Done", () => {
+  for (const [priority, points] of Object.entries({ Low: 1, Medium: 2, High: 3, Critical: 5 })) {
+    for (const lifePillar of ["Health", "Career", "Wealth", "Personal_IP", undefined]) {
+      store.setState({ tasks: [task(0)], history: {} });
+      read().updateTask("0", { priority, lifePillar, status: "Done" });
+      read().completeTask("0");
+      const day = read().history[todayKey()];
+      assert.equal(day.tasksDone, 1);
+      assert.equal(day.points, points);
+      assert.deepEqual(day.pillars, lifePillar ? { [lifePillar]: 1 } : undefined);
+    }
+  }
+});
+
+test("all seven-day point patterns agree with streaks and preserve the session chart", (t) => {
+  const now = new Date(2026, 0, 4, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: now.getTime() });
+  for (let mask = 0; mask < 128; mask++) {
+    const active = Array.from({ length: 7 }, (_, i) => !!(mask & (1 << i)));
+    const history = Object.fromEntries(
+      active.map((hit, i) => {
+        const date = new Date(now);
+        date.setDate(now.getDate() - 6 + i);
+        return [
+          todayKey(date),
+          { sessions: i, tasksDone: 11, points: hit ? 10 : i % 2 ? 9 : undefined },
+        ];
+      }),
+    );
+    const bits = active.map(Number).join("");
+    const runs = bits.split("0").map((run) => run.length);
+    const stats = computeHistoryStats(history);
+    assert.equal(stats.bestStreak, Math.max(...runs));
+    assert.equal(stats.streak, runs.at(active[6] ? -1 : -2));
+    assert.deepEqual(stats.week, [0, 1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(
+      stats.days,
+      active.map((hit, i) => (i === 6 ? "today" : hit ? "done" : "off")),
+    );
   }
 });
