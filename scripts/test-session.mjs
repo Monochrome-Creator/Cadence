@@ -1,5 +1,8 @@
 // Run on a local production build made with NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3466
 // and NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic-anon. No real auth or database requests.
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
@@ -31,6 +34,9 @@ const tasks = Array.from({ length: 6 }, (_, i) => ({
   pomodoros_logged: 0,
   task_order: i,
 }));
+const installedVersion = JSON.parse(readFileSync("package.json", "utf8")).version;
+let marker = "current",
+  checks = 0;
 let rejectSave = false,
   logout = 0,
   rejectExit = true,
@@ -72,7 +78,11 @@ try {
       url = new URL(req.url()),
       path = url.pathname;
     if (url.origin === origin && path === "/version.json") {
-      return route.fulfill({ json: { build: "synthetic-next-release" } });
+      checks++;
+      if (marker === "current") return route.continue();
+      if (marker === "fail") return route.abort();
+      if (marker === "invalid") return route.fulfill({ json: {} });
+      return route.fulfill({ json: { build: "synthetic-next-release", version: "9.8.7" } });
     }
     if (url.origin === origin) return route.continue();
     if (url.origin !== api) return route.abort();
@@ -129,13 +139,50 @@ try {
     await page.getByRole("button", { name: /Open sync menu/ }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
   };
-  await page.goto(origin + "/login");
+  await page.goto(origin + "/login", { waitUntil: "networkidle" });
   await page.locator("#email").fill(user.email);
   await page.locator("#password").fill("SyntheticPass123!");
   await button("Sign in").click();
   await page.getByRole("region", { name: "Daily plan" }).waitFor();
   await page.getByText("No recorded read", { exact: true }).first().waitFor();
   assert(readerChecks > 0);
+  const card = page.getByRole("region", { name: "Daily plan" });
+  const version = card.locator("[data-version]");
+  const homeCheck = card.getByRole("button", { name: "Check for updates" });
+  const latest = version.getByText(/Up to date · Checked/);
+  await latest.waitFor();
+  assert.equal(await version.getAttribute("data-version"), installedVersion);
+  assert.equal(await version.getByText("Cadence v" + installedVersion).count(), 1);
+  const before = checks;
+  await Promise.all([page.waitForResponse(origin + "/version.json"), homeCheck.click()]);
+  await latest.waitFor();
+  assert.equal(checks, before + 1);
+  for (const error of ["fail", "invalid"]) {
+    marker = error;
+    await homeCheck.click();
+    await version.getByText(/Couldn’t check/).waitFor();
+    assert.equal(await latest.count(), 0);
+    marker = "current";
+    await homeCheck.click();
+    await latest.waitFor();
+  }
+  await page.getByRole("button", { name: /Open sync menu/ }).click();
+  const panel = page.getByRole("menu");
+  const menuCheck = panel.getByRole("menuitem", { name: "Check for updates" });
+  await panel.getByText(/Up to date/).waitFor();
+  assert.equal(await panel.locator("[data-version]").getAttribute("data-version"), installedVersion);
+  await page.screenshot({
+    path: join(tmpdir(), mobile ? "cadence-version-menu-phone.png" : "cadence-version-menu-desktop.png"),
+  });
+  marker = "new";
+  await menuCheck.click();
+  await panel.getByText(/Version 9\.8\.7 available/).waitFor();
+  await button("Later").click();
+  await version.getByText(/Check again to update/).waitFor();
+  await homeCheck.click();
+  await button("Update now").waitFor();
+  await button("Later").click();
+  console.log("PASS Home and sync menu, fresh check, failure, invalid marker, recovery and Later");
   await page.waitForLoadState("networkidle");
   await page.goto(origin + "/board");
   await button("Send to Today").first().click();

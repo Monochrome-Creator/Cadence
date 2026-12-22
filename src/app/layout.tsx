@@ -16,7 +16,7 @@ import { SyncReviewModal } from "@/components/sync-review-modal";
 import { TimerClock } from "@/components/timer-clock";
 import { WorkspaceSession } from "@/components/workspace-session";
 import { TodaySwap } from "@/components/task-decisions";
-import { UpdateNotice } from "@/components/update-notice";
+import { AppUpdates } from "@/components/update-notice";
 import { Toaster } from "@/components/toaster";
 
 const geistSans = Geist({
@@ -76,24 +76,25 @@ export default function RootLayout({
       <body className="flex min-h-full overflow-x-clip bg-[var(--c-cream)] p-2 text-[var(--c-ink)] md:p-3">
         <CloudSyncProvider />
         <WorkspaceSession>
-        <DemoBanner />
-        <DailyPlanManager />
-        <OverdueReviewModal />
-        <OverloadGuard />
-        <SyncReviewModal />
-        <TodaySwap />
-        <NotificationManager />
-        <TimerClock />
-        <ConnectionStatus />
-        <DebugPanel />
-        <UpdateNotice />
-        <PwaInstallPrompt />
-        <QuickAddModal />
-        <Sidebar />
-        <main className="h-[calc(100vh-1rem)] min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-24 md:h-[calc(100vh-1.5rem)] md:pb-0">
-          {children}
-        </main>
-        <MobileNav />
+          <AppUpdates>
+            <DemoBanner />
+            <DailyPlanManager />
+            <OverdueReviewModal />
+            <OverloadGuard />
+            <SyncReviewModal />
+            <TodaySwap />
+            <NotificationManager />
+            <TimerClock />
+            <ConnectionStatus />
+            <DebugPanel />
+            <PwaInstallPrompt />
+            <QuickAddModal />
+            <Sidebar />
+            <main className="h-[calc(100vh-1rem)] min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-24 md:h-[calc(100vh-1.5rem)] md:pb-0">
+              {children}
+            </main>
+            <MobileNav />
+          </AppUpdates>
         </WorkspaceSession>
         <Toaster />
       </body>

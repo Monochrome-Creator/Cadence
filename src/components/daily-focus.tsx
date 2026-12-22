@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
+import { VersionCheck } from "@/components/version-check";
 import { Pause, Play } from "lucide-react";
 import { dailyFocus, pendingChanges, readerLabel } from "@/lib/daily-focus";
 import { secondsLeft, TIMER_DURATIONS } from "@/lib/machines/timer";
@@ -160,6 +161,7 @@ export default function DailyFocus({ tasks, now, sessions, showDone }: {
         </div>
       </div>
       <SyncDetails now={now} />
+      <VersionCheck />
     </section>
   );
 }

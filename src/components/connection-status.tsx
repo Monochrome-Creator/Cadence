@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { VersionCheck } from "@/components/version-check";
 import { useSignOut } from "@/components/workspace-session";
 import { LogOut, RefreshCw } from "lucide-react";
 
@@ -50,6 +51,7 @@ export function ConnectionStatus() {
   const owner = useProdStore((s) => s.accountId);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   const { dot, label, pulse } = STATUS_CONFIG[status];
 
@@ -78,6 +80,12 @@ export function ConnectionStatus() {
   return (
     <div
       ref={containerRef}
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          setOpen(false);
+          toggleRef.current?.focus();
+        }
+      }}
       data-state={status}
       className="fixed top-[calc(env(safe-area-inset-top)+0.5rem)] right-3 z-40 md:top-4 md:right-4"
     >
@@ -86,12 +94,13 @@ export function ConnectionStatus() {
       </span>
       <button
         type="button"
+        ref={toggleRef}
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Connection: ${label}. Open sync menu`}
         title={label}
-        className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--c-line)] bg-[var(--c-panel-soft)] px-2.5 py-1 text-xs font-medium text-[var(--c-ink-3)] shadow-sm backdrop-blur-sm transition-opacity hover:opacity-80 active:opacity-60"
+        className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[var(--c-line)] bg-[var(--c-panel-soft)] px-2.5 py-1 text-xs font-medium text-[var(--c-ink-3)] shadow-sm backdrop-blur-sm transition-opacity hover:opacity-80 active:opacity-60"
       >
         <span className="relative flex size-2">
           {pulse && (
@@ -107,8 +116,9 @@ export function ConnectionStatus() {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-2 w-56 overflow-hidden rounded-xl border border-[var(--c-line)] bg-[var(--c-panel)] p-1 shadow-[0_8px_30px_rgba(74,64,54,0.18)]"
+          className="absolute right-0 mt-2 max-h-[78dvh] w-[min(18rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-[var(--c-line)] bg-[var(--c-panel)] p-1 shadow-[0_8px_30px_rgba(74,64,54,0.18)]"
         >
+          <VersionCheck menu />
           {status === "error" && lastSyncError && (
             <p className="m-1 rounded-lg bg-orange-50 px-3 py-2 text-[11px] leading-snug break-words text-orange-900">
               {lastSyncError}
@@ -118,7 +128,7 @@ export function ConnectionStatus() {
             type="button"
             role="menuitem"
             onClick={reconnect}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--c-ink-3)] transition-colors hover:bg-[var(--c-beige)]"
+            className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-[var(--c-ink-3)] transition-colors hover:bg-[var(--c-beige)]"
           >
             <RefreshCw className="size-3.5 shrink-0 text-[var(--c-dim)]" />
             Reconnect
@@ -127,7 +137,7 @@ export function ConnectionStatus() {
             type="button"
             role="menuitem"
             onClick={() => { setOpen(false); signOut(); }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#9b3b3b] transition-colors hover:bg-[#f6e0e0]"
+            className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-[#9b3b3b] transition-colors hover:bg-[#f6e0e0]"
           >
             <LogOut className="size-3.5 shrink-0" />
             Sign out
