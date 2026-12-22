@@ -1,3 +1,4 @@
+import { syncTime } from "@/lib/daily-focus";
 import { deadlineIso } from "@/lib/deadline";
 import { shallow } from "zustand/vanilla/shallow";
 import { create } from "zustand";
@@ -794,6 +795,7 @@ interface ProdState {
    * waiting: src/lib/machines/sync.ts.
    */
   sync: SyncState;
+  lastSyncAt: number | null;
   /**
    * Durable offline outbox: task ids with local edits/creations that haven't
    * been confirmed synced to the cloud. Persisted so unsynced work survives a
@@ -1308,7 +1310,7 @@ function sendSync(event: SyncEvent): void {
   useProdStore.setState((state) => {
     const sync = syncTransition(state.sync, event);
     if (sync === state.sync) return state;
-    return { sync };
+    return { sync, lastSyncAt: syncTime(state.lastSyncAt, state.sync, sync, event, Date.now()) };
   });
 }
 
@@ -1687,6 +1689,7 @@ export const useProdStore = create<ProdState>()(
   // "Connecting" when cloud is on (the pull runs once sign-in is confirmed);
   // "disabled" when the app is purely local.
   sync: initialSync(cloudEnabled),
+  lastSyncAt: null,
   unsyncedTaskIds: [],
   unsyncedDeletedIds: [],
   unsyncedDeletedSubtaskIds: [],
@@ -2544,6 +2547,7 @@ export const useProdStore = create<ProdState>()(
       timer: initialTimer,
       timerNow: 0,
       sessionsCompleted: 0,
+      lastSyncAt: null,
       history: {},
       dailyPlan: null,
       pendingReview: null,

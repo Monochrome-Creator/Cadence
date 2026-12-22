@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
+import DailyFocus from "@/components/daily-focus";
 import {
   differenceInCalendarDays,
   format,
@@ -161,12 +162,6 @@ function greetingFor(hour: number): Greeting {
 /* -------------------------------------------------------------------------- */
 /*                                  Helpers                                   */
 /* -------------------------------------------------------------------------- */
-
-function fmtFocus(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
-}
 
 /**
  * Friendly name for the greeting. Prefers a user-set display name (stored in
@@ -322,55 +317,6 @@ function StreakStrip({
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function MiniBars({ data, height = 34 }: { data: number[]; height?: number }) {
-  const max = Math.max(...data, 1);
-  return (
-    <div className="flex items-end gap-1" style={{ height }}>
-      {data.map((v, i) => (
-        <div
-          key={i}
-          className={cn(
-            "w-1.5 rounded-[3px]",
-            i === data.length - 1 ? "bg-[#a35d4d]" : "bg-[#a35d4d]/30"
-          )}
-          style={{ height: `${Math.max(12, (v / max) * 100)}%` }}
-        />
-      ))}
-    </div>
-  );
-}
-
-function StatTile({
-  icon: Icon,
-  value,
-  unit,
-  label,
-  accent,
-}: {
-  icon: typeof Timer;
-  value: string | number;
-  unit?: string;
-  label: string;
-  accent?: boolean;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className="flex items-center gap-1.5 text-[var(--c-dim)]">
-        <Icon className={cn("size-4", accent && "text-[#a35d4d]")} />
-        <span className="text-[11px] font-semibold tracking-[0.04em] uppercase">
-          {label}
-        </span>
-      </div>
-      <div className="flex items-baseline gap-1">
-        <span className="font-mono text-2xl font-semibold text-[var(--c-ink-2)] tabular-nums">
-          {value}
-        </span>
-        {unit && <span className="text-sm font-medium text-[var(--c-dim)]">{unit}</span>}
-      </div>
     </div>
   );
 }
@@ -657,38 +603,6 @@ function StreakCard({
         Best streak <b className="text-[var(--c-ink-3)]">{bestStreak} days</b> — keep the
         cadence going.
       </p>
-    </div>
-  );
-}
-
-function FocusStatsCard({
-  pomodoros,
-  focusMinutes,
-  sessions,
-  week,
-}: {
-  pomodoros: number;
-  focusMinutes: number;
-  sessions: number;
-  week: number[];
-}) {
-  const focused = fmtFocus(focusMinutes);
-  const [focusValue, focusUnit] = focused.includes(" ")
-    ? [focused.split(" ")[0], focused.split(" ").slice(1).join(" ")]
-    : [focused, undefined];
-  return (
-    <div className="flex flex-col gap-[18px] rounded-3xl border border-[var(--c-line)] bg-[var(--c-panel)] p-[22px] shadow-[0_1px_3px_rgba(74,64,54,0.05)]">
-      <div className="flex items-center justify-between">
-        <p className="font-heading text-base font-semibold text-[var(--c-ink-2)]">
-          Focus today
-        </p>
-        <MiniBars data={week} />
-      </div>
-      <div className="grid grid-cols-3 gap-3.5">
-        <StatTile icon={Timer} value={pomodoros} label="Pomodoros" accent />
-        <StatTile icon={Play} value={focusValue} unit={focusUnit} label="Focused" />
-        <StatTile icon={Check} value={sessions} label="Sessions" />
-      </div>
     </div>
   );
 }
@@ -1136,7 +1050,6 @@ export default function HomePage() {
   const activeTaskId = useProdStore((state) => state.activeTaskId);
   const setActiveTask = useProdStore((state) => state.setActiveTask);
   const escalatePriority = useProdStore((state) => state.escalatePriority);
-  const sessionsCompleted = useProdStore((state) => state.sessionsCompleted);
   const history = useProdStore((state) => state.history);
   const completeTask = useProdStore((state) => state.completeTask);
 
@@ -1196,6 +1109,13 @@ export default function HomePage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time client clock read to avoid SSR mismatch
     setNow(new Date());
+    const update = () => setNow(new Date());
+    const timer = window.setInterval(update, 60_000);
+    window.addEventListener("focus", update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", update);
+    };
   }, []);
 
   // Derive consistency metrics from the real daily log — but only after mount
@@ -1347,7 +1267,7 @@ export default function HomePage() {
               <span>{dateLabel || " "}</span>
             </div>
             <h1 className="font-heading mt-2.5 text-3xl leading-tight font-semibold tracking-tight text-[var(--c-ink-2)] md:text-[38px]">
-              {greeting.hello},{" "}
+              {greeting.hello}{name !== "there" || editingName ? ", " : ""}
               {editingName ? (
                 <input
                   autoFocus
@@ -1370,11 +1290,11 @@ export default function HomePage() {
                   title="Edit your name"
                   className="group/name inline-flex items-center gap-1.5 rounded-md border border-transparent px-1 align-baseline transition-colors hover:border-[var(--c-line)] hover:bg-[var(--c-panel-soft)]"
                 >
-                  {name}
+                  {name === "there" ? "" : name}
                   <Pencil className="size-4 shrink-0 text-[var(--c-faint)] opacity-50 transition-opacity group-hover/name:opacity-100" />
                 </button>
               ) : (
-                name
+                name === "there" ? "" : name
               )}
               .
             </h1>
@@ -1394,37 +1314,24 @@ export default function HomePage() {
               href="/timer"
               className="inline-flex items-center gap-2 rounded-full bg-[#a35d4d] px-[18px] py-2.5 text-[13.5px] font-medium text-white shadow-[0_1px_3px_rgba(74,64,54,0.12)] transition-colors hover:bg-[#8f4f41]"
             >
-              <Play className="size-[15px]" /> Start focus
+              <Play className="size-[15px]" /> Timer
             </Link>
           </div>
         </header>
 
-        {/* Stat band */}
-        <section className="grid grid-cols-1 gap-4 lg:grid-cols-[1.15fr_1fr_1.1fr]">
-          <GoalRingCard done={goalDone} total={goalTotal} />
-          <StreakCard
-            streak={stats.streak}
-            bestStreak={stats.bestStreak}
-            days={stats.days}
+        {now && (
+          <DailyFocus
+            tasks={rankedTasks}
+            now={now}
+            sessions={history[format(now, "yyyy-MM-dd")]?.sessions ?? 0}
+            showDone={() => setShowCompleted(true)}
           />
-          <FocusStatsCard
-            pomodoros={sessionsCompleted}
-            focusMinutes={sessionsCompleted * 25}
-            sessions={sessionsCompleted}
-            week={stats.week}
-          />
-        </section>
-
-        {/* Balance — the Four Pillars of the life-OS */}
-        <LifePillarsWidget totals={pillarTotals} />
-
-        {/* North Star — big goals with live progress */}
-        <NorthStarWidget goals={goals} tasks={tasks} />
+        )}
 
         {/* Focus board + Action Center sidebar */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Today's focus */}
-        <section className="lg:col-span-2">
+        <section id="focus-day" className="scroll-mt-20 lg:col-span-2">
           <div className="mb-3.5 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <h2 className="font-heading text-xl font-semibold whitespace-nowrap text-[var(--c-ink-2)] md:text-[22px]">
@@ -1476,7 +1383,7 @@ export default function HomePage() {
 
           {/* This Evening — after-hours tasks, set apart from the day's focus */}
           {eveningTasks.length > 0 && (
-            <div className="mt-6">
+            <div id="focus-evening" className="mt-6 scroll-mt-20">
               <div className="mb-3 flex items-center gap-2.5 border-t border-dashed border-[var(--c-line)] pt-5">
                 <Moon className="size-4 text-[#6a5b88]" />
                 <h3 className="text-[13px] font-semibold tracking-[0.04em] text-[var(--c-dim)] uppercase">
@@ -1515,7 +1422,7 @@ export default function HomePage() {
 
         {/* Completed Today — collapsible, defaults closed */}
         {completedTasks.length > 0 && (
-          <section>
+          <section id="focus-done" className="scroll-mt-20">
             <button
               type="button"
               onClick={() => setShowCompleted((v) => !v)}
@@ -1556,6 +1463,22 @@ export default function HomePage() {
             )}
           </section>
         )}
+
+        {/* Stat band */}
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <GoalRingCard done={goalDone} total={goalTotal} />
+          <StreakCard
+            streak={stats.streak}
+            bestStreak={stats.bestStreak}
+            days={stats.days}
+          />
+        </section>
+
+        {/* Balance — the Four Pillars of the life-OS */}
+        <LifePillarsWidget totals={pillarTotals} />
+
+        {/* North Star — big goals with live progress */}
+        <NorthStarWidget goals={goals} tasks={tasks} />
       </div>
     </div>
   );
